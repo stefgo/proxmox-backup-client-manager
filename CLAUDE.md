@@ -282,10 +282,18 @@ installed here.
 - **`feat!: …` does not work** and is rejected by the local `no-breaking-bang`
   rule: the Angular preset's `headerPattern` contains no `!`, so such a commit is
   read as typeless and triggers nothing. Use the footer.
-- **Dependency updates come from Renovate** as `ci(deps):` / `chore(deps):`
-  commits on `dev`, which release nothing. Its rules live in
+- **Dependency updates come from Renovate** as commits on `dev`. What reaches the
+  running system — npm `dependencies`, the base images of the shipped
+  Dockerfiles, the lock file refresh — is `fix(deps):`: with `bump: auto` a
+  patch, and Renovate notes it in `.release/next.md` itself. Everything else is
+  `ci(deps):` / `chore(deps):` and releases nothing. Its rules live in
   `stefgo/renovate-config` (preset `:react`), not here; `.github/renovate.json5`
   only connects the repository.
+- **The same runner moves `main` to `dev` once a day**, before Renovate, by fast
+  forward — but only while everything `dev` is ahead by are green commits of the
+  bot. A commit of your own on `dev` holds that, and every later update with it,
+  until `dev` is merged by hand. So `git pull` before working on either branch.
+  It releases nothing, but the push to `main` rebuilds the rolling `:main` image.
 - The **root `package.json` is the single source of truth** for the version.
   The workspace manifests keep their own `1.0.0`; they are private and never
   published, and nothing reads them.
