@@ -11,3 +11,6 @@ site
 
 # Working plans
 plans/
+
+# Local Claude Code settings
+.claude/settings.local.json
