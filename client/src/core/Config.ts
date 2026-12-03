@@ -41,7 +41,8 @@ function pickLogLevel(value: unknown, source: string): string | undefined {
  * The raw file with the environment laid over it, ready for the schema.
  *
  * Two kinds of value are settled here rather than in the schema. The environment wins over
- * the file for the port, so a container can move it without a mounted config file. And the
+ * the file for the port and the address, so a container can move them without a mounted
+ * config file. And the
  * tolerated settings -- `logLevel`, `allowSelfSignedCertificates` and `logCapBytes` -- lose a
  * wrong value with a warning here, so the schema behind this can stay strict about
  * everything it does see. `logCapBytes` is among them because the documentation has always
@@ -57,6 +58,12 @@ function prepare(raw: unknown): Record<string, unknown> {
     if (port) out.listenPort = port;
     // An empty `listenPort:` is a key the operator left blank, not a port of zero.
     if (out.listenPort === null || out.listenPort === "") delete out.listenPort;
+
+    // The address follows the port: the environment wins, and a blank value is no address.
+    const host = process.env.PBCM_CLIENT_HOST?.trim();
+    if (host) out.listenHost = host;
+    if (typeof out.listenHost === "string") out.listenHost = out.listenHost.trim();
+    if (out.listenHost === null || out.listenHost === "") delete out.listenHost;
 
     // The file wins over LOG_LEVEL, which is the order this has always had: the variable is
     // the fallback for an agent whose config.yaml says nothing about logging.

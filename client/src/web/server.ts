@@ -21,8 +21,9 @@ import { verifySetupPin, clearSetupPin } from "../core/SetupPin.js";
 import { secretEquals } from "../core/secrets.js";
 import { DATA_DIR } from "../core/DataStore.js";
 import { logger } from "@pbcm/shared/node";
-import { WS_EVENTS, isIpInCidr, isIpInNetworks } from "@pbcm/shared";
+import { WS_EVENTS, isIpInNetworks } from "@pbcm/shared";
 import { z } from "zod";
+import { healthUrl, isFromThisHost, listenHostFor } from "./listenAddress.js";
 
 /**
  * What the agent's own setup page posts to `/api/register`.
@@ -105,16 +106,15 @@ export function getWebRoutes(): WebRoutes {
 
 /**
  * Whether a request comes from this machine -- or, in a container, from inside the
- * container's own network namespace, which is where Docker runs a HEALTHCHECK.
+ * container's own network namespace, which is where Docker runs a HEALTHCHECK. Over
+ * loopback, or, with `listenHost` naming another address, from that address to itself.
  *
  * The socket's peer rather than `request.ip`, although the two agree while this Fastify runs
  * without `trustProxy`: this check must never start trusting a forwarding header should that
- * change. `isIpInCidr` strips the IPv4-mapped prefix and reads every other IPv6 address as 0,
- * which lies outside 127.0.0.0/8 -- so `::1` is the one IPv6 address to name.
+ * change.
  */
-function isLoopback(request: FastifyRequest): boolean {
-    const ip = request.socket.remoteAddress ?? "";
-    return ip === "::1" || isIpInCidr(ip, "127.0.0.0/8");
+function isFromThisMachine(request: FastifyRequest): boolean {
+    return isFromThisHost(request.socket.remoteAddress, request.socket.localAddress);
 }
 
 /**
@@ -144,8 +144,8 @@ function clearHealthFile(): void {
     }
 }
 
-function writeHealthFile(port: number): void {
-    const url = `${config.tls ? "https" : "http"}://127.0.0.1:${port}/api/health`;
+function writeHealthFile(host: string, port: number): void {
+    const url = healthUrl(host, port, Boolean(config.tls));
     try {
         fs.writeFileSync(HEALTH_FILE, JSON.stringify({ url }));
     } catch (err) {
@@ -190,9 +190,7 @@ export async function startWebServer() {
         registerOutbound(fastify);
     }
 
-    // Without a page or the outbound routes nothing here is meant for another machine, and
-    // the health route only answers loopback anyway -- so the socket need not be reachable.
-    const host = pages || routes.outbound ? "0.0.0.0" : "127.0.0.1";
+    const host = listenHostFor(pages || routes.outbound, config.listenHost);
     if (routes.health) {
         clearHealthFile();
     }
@@ -200,7 +198,7 @@ export async function startWebServer() {
         const port = config.listenPort;
         await fastify.listen({ port, host });
         if (routes.health) {
-            writeHealthFile(port);
+            writeHealthFile(host, port);
         }
         logger.info(
             {
@@ -411,8 +409,8 @@ function registerStatusApi(fastify: FastifyInstance, routes: WebRoutes) {
 function registerHealth(fastify: FastifyInstance) {
     /**
      * Liveness for the container's HEALTHCHECK, and for nothing else: registered only in the
-     * container image, and answering only loopback, which is where Docker runs the check.
-     * Everyone else gets the 404 an absent route would give.
+     * container image, and answering only this machine, which is where Docker runs the
+     * check. Everyone else gets the 404 an absent route would give.
      *
      * It deliberately does **not** consult `Connection.isConnected()`. The agent is
      * offline-capable by design: it runs its jobs from its own data files
@@ -424,7 +422,7 @@ function registerHealth(fastify: FastifyInstance) {
     fastify.get(
         "/api/health",
         async (request: FastifyRequest, reply: FastifyReply) => {
-            if (!isLoopback(request)) {
+            if (!isFromThisMachine(request)) {
                 return reply.callNotFound();
             }
             try {

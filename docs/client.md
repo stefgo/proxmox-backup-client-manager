@@ -225,11 +225,17 @@ It is unrelated to the SSH reverse tunnel, which carries backup traffic to the P
   variable `PBCM_CLIENT_PORT`. In outbound mode the same server also serves `/ws/register`
   and `/ws/agent`, so a changed port must match the client's target address on the server —
   editable in the client editor.
+- **Address**: `listenHost` in `config.yaml`, overridden by the environment variable
+  `PBCM_CLIENT_HOST` — the one IP address (IPv4 or IPv6) the agent listens on. Unset (the
+  default), it listens on every interface, `0.0.0.0`. A host name is refused at startup, as is
+  any other value that is not an address. In outbound mode the client's target address on the
+  server must then name this address. An agent that serves neither a page nor the outbound
+  endpoints listens on `127.0.0.1` either way: nothing it serves is meant for another machine.
 - **Allowed networks**: `allowedNetworks` in `config.yaml` — a list of CIDR networks the
   server may dial `/ws/register` and `/ws/agent` from. Empty (the default) allows every
   address, which is what the agent did before the setting existed. It matters most for
   `/ws/register`: there the *caller* supplies the auth token the agent then stores, and the
-  listener binds every interface the host has. The local Web UI on the same port is
+  listener binds every interface the host has unless `listenHost` names one. The local Web UI on the same port is
   deliberately **not** restricted — it is the surface an operator registers the agent
   through, and a list holding only the server's address would shut them out of it; that surface is guarded by the setup PIN above instead. The address checked is the
   socket's peer (no `trustProxy`), so an agent behind a
@@ -245,7 +251,10 @@ cannot reach the server still runs its jobs.
 
 The probe cannot read `config.yaml`, so the agent tells it where to ask: after `listen()` it
 writes the address it actually serves to `/tmp/pbcm-health.json`
-(`{"url":"https://127.0.0.1:4001/api/health"}`). A port or `tls` block set only in
+(`{"url":"https://127.0.0.1:4001/api/health"}`) — `127.0.0.1` while it listens on every
+interface, the address of `listenHost` otherwise, since nothing else is bound then. The route
+answers loopback and, for that case, a connection from the bound address to itself; every other
+caller gets a 404. A port, address or `tls` block set only in
 `config.yaml` is therefore followed just like `PBCM_CLIENT_PORT`, and an edited
 `config.yaml` does not move the probe before the agent has restarted onto it. The file lives
 under `/tmp` rather than in the data volume, so an address from an earlier container does not
