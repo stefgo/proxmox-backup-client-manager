@@ -37,6 +37,7 @@ environment:
 | Variable            | Description |
 | :------------------ | :---------- |
 | `PBCM_CLIENT_PORT`  | Overrides `listenPort` from `config.yaml`. Needed with `network_mode: host` when 3001 is taken — the same port must then appear in the client's target address on the server. |
+| `PBCM_CLIENT_HOST`  | Overrides `listenHost` from `config.yaml`: the one IP address the agent listens on instead of every interface. |
 | `PBCM_CLIENT_CONFIG` | Path of the agent's `config.yaml` (default: `client/config.yaml`). |
 | `PBCM_CLIENT_DATA_DIR` | Where the agent keeps its jobs, schedule state and run history (default: `client/data`, the `client-data` volume in the image), and its `identity.json`. For an agent that runs outside the container. |
 | `PBCM_REGISTRATION_SECRET` | Outbound mode: a secret the dashboard's outbound wizard accepts in place of the setup PIN from the agent's log, for a rollout where nobody reads that log. Remove it once the agent is registered. |
@@ -145,6 +146,7 @@ The `tunnel:` section is written with its defaults on first start, which is why
 | :-- | :---------- |
 | `serverUrl` | HTTP(S) URL of the management server (e.g. `https://backup-server:3000`). The agent derives the WebSocket address itself: `http`/`https` become `ws`/`wss` and `/ws/agent` is appended. **Leave unset for outbound mode** — its absence is what puts the agent into it. |
 | `listenPort` | TCP port of the local Web UI and, in outbound mode, of the `/ws/register` and `/ws/agent` endpoints the server dials (default: `3001`). A changed port must also appear in the client's target address on the server. Overridden by `PBCM_CLIENT_PORT`. The container's health check follows the port either way. |
+| `listenHost` | The one IP address (IPv4 or IPv6) the local Web UI and the outbound endpoints listen on (default: unset, every interface). A host name is refused at startup. In outbound mode the client's target address on the server must name this address. Overridden by `PBCM_CLIENT_HOST`. The container's health check follows it. |
 | `tls.cert` / `tls.key` | Serve the agent's web server over TLS: paths to the certificate and its private key (default: unset, plain HTTP). Relative paths resolve against the agent's directory. An unreadable file stops the start — there is no fallback to HTTP. In outbound mode the client's target address on the server must then be written `wss://host:port`. See [TLS to an outbound agent](security.md#tls-to-an-outbound-agent). |
 | `allowSelfSignedCertificates` | Accept a PBCM server certificate that does not validate (self-signed), for registration and the WebSocket connection (default: `false`). The PBS certificate is not affected; it is pinned by its fingerprint. |
 | `allowedNetworks` | Outbound mode only: CIDR networks the **server** may dial this agent from, checked on `/ws/register` and `/ws/agent`. Empty (default) allows every address. The local Web UI on the same port is not restricted by it — it is guarded by the setup PIN instead. |
