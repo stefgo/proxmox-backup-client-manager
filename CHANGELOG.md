@@ -1,3 +1,35 @@
+## [1.9.0](https://github.com/stefgo/proxmox-backup-client-manager/compare/v1.8.0...v1.9.0) (2026-12-03)
+
+### Read the status from elsewhere
+
+`GET /api/v1/status` answers with what the dashboard shows -- the verdict (`healthy`,
+`degraded`, `critical`, `unknown`) and every line of **Needs attention** with the dashboard's
+text -- for Home Assistant, a monitoring system or a script. Whether a repository answers is kept for 30 seconds there. Besides a session it
+takes a status token that opens this route and nothing else: set `statusToken` in
+`config.yaml` or `PBCM_STATUS_TOKEN` (`_FILE`), at least 32 characters. Without one
+nothing changes. See [Status](https://stefgo.github.io/proxmox-backup-client-manager/api/#-status).
+
+### Bind the agent to one address
+
+An agent on a host with several interfaces can now listen on one of them only: set
+`listenHost` in its `config.yaml`, or `PBCM_CLIENT_HOST`, to an IPv4 or IPv6 address. The
+variable wins over the file, as `PBCM_CLIENT_PORT` does for the port. Without it the agent
+listens on every interface, as before. In outbound mode the client's target address on the
+server has to name that address; the container's health check follows it by itself.
+
+### Dependency updates
+
+- Locked dependencies refreshed to the newest versions their ranges allow
+
+### Features
+
+* **client:** Listen on one configured address ([a239a4f](https://github.com/stefgo/proxmox-backup-client-manager/commit/a239a4f188639e88e7e000dd57aeee6c23707216))
+* **server:** Report the dashboard's status and findings at /api/v1/status ([87a878f](https://github.com/stefgo/proxmox-backup-client-manager/commit/87a878fcc96c6cd02891d24ff7b876847ee7440d))
+
+### Bug Fixes
+
+* **deps:** lock file maintenance ([#15](https://github.com/stefgo/proxmox-backup-client-manager/issues/15)) ([c216dd6](https://github.com/stefgo/proxmox-backup-client-manager/commit/c216dd6776b28b2720558bbd7231c1ba6f06d498))
+
 ## [1.8.0](https://github.com/stefgo/proxmox-backup-client-manager/compare/v1.7.0...v1.8.0) (2026-10-26)
 
 ### The dashboard shows how the backups are doing
