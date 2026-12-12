@@ -1,5 +1,5 @@
 # Builder Stage
-FROM node:22-bookworm AS builder
+FROM node:26-bookworm AS builder
 
 WORKDIR /app
 
@@ -45,7 +45,7 @@ RUN npm prune --omit=dev
 
 # amd64: the package from the Proxmox repository. The Debian release matches that
 # repository.
-FROM node:22-bookworm-slim AS runner-amd64
+FROM node:26-bookworm-slim AS runner-amd64
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -71,7 +71,7 @@ ADD https://github.com/wofferl/proxmox-backup-arm64/releases/download/4.2.8-1/pr
     /proxmox-backup-client.deb
 
 # The Debian release is the one the package above is built for.
-FROM node:22-trixie-slim AS runner-arm64
+FROM node:26-trixie-slim AS runner-arm64
 
 ENV DEBIAN_FRONTEND=noninteractive
 
