@@ -29,7 +29,7 @@
     },
     "devDependencies": {
         "rimraf": "^6.1.3",
-        "typescript": "^5.9.3"
+        "typescript": "^7.0.0"
     },
     "dependencies": {
         "@stefgo/js-template-engine": "1.0.0",
