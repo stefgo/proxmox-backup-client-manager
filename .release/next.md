@@ -13,3 +13,4 @@ Nothing inside an HTML comment is published.
 ### Dependency updates
 
 - `node` image 22 → 26
+- `@stefgo/react-ui-components` 4.12.0 → 4.12.1
