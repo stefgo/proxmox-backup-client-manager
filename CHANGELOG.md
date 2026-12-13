@@ -1,3 +1,23 @@
+## [1.9.1](https://github.com/stefgo/proxmox-backup-client-manager/compare/v1.9.0...v1.9.1) (2026-12-13)
+
+### Dependency updates
+
+- `node` image 22 → 26
+- `@stefgo/react-ui-components` 4.12.0 → 4.12.1
+- `@fastify/static` 10.1.12 → 11.0.0
+- `dotenv` 17.4.2 → 18.0.10
+
+### Bug Fixes
+
+* **deps:** update dependency @fastify/static to v11 ([#22](https://github.com/stefgo/proxmox-backup-client-manager/issues/22)) ([cfd3417](https://github.com/stefgo/proxmox-backup-client-manager/commit/cfd341739e0273deb2ef9b18769f227a8430ce2f))
+* **deps:** update dependency @stefgo/react-ui-components to v4.12.1 ([#16](https://github.com/stefgo/proxmox-backup-client-manager/issues/16)) ([f3fb6d1](https://github.com/stefgo/proxmox-backup-client-manager/commit/f3fb6d1e937be25a5e57b948257056f9f5d59bd5))
+* **deps:** update dependency dotenv to v18 ([#23](https://github.com/stefgo/proxmox-backup-client-manager/issues/23)) ([90c56c3](https://github.com/stefgo/proxmox-backup-client-manager/commit/90c56c322d6bc89eaeaf437a036f323a9b73ce71))
+* **deps:** update node.js to v26 ([#24](https://github.com/stefgo/proxmox-backup-client-manager/issues/24)) ([74ffe67](https://github.com/stefgo/proxmox-backup-client-manager/commit/74ffe6717d80066a55ca08ccb742294357e6951a))
+
+### Dependencies
+
+* **deps:** bump minimatch from 11.0.9 to 11.0.13 ([#26](https://github.com/stefgo/proxmox-backup-client-manager/issues/26)) ([799f89f](https://github.com/stefgo/proxmox-backup-client-manager/commit/799f89f919280a649315a3a72a5e635aab9b031b))
+
 ## [1.9.0](https://github.com/stefgo/proxmox-backup-client-manager/compare/v1.8.0...v1.9.0) (2026-12-03)
 
 ### Read the status from elsewhere

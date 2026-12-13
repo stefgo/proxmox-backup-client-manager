@@ -9,10 +9,3 @@ dev keeps the text; the stable release from main empties this file again.
 
 Nothing inside an HTML comment is published.
 -->
-
-### Dependency updates
-
-- `node` image 22 → 26
-- `@stefgo/react-ui-components` 4.12.0 → 4.12.1
-- `@fastify/static` 10.1.12 → 11.0.0
-- `dotenv` 17.4.2 → 18.0.10
