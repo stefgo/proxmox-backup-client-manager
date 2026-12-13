@@ -14,3 +14,4 @@ Nothing inside an HTML comment is published.
 
 - `node` image 22 → 26
 - `@stefgo/react-ui-components` 4.12.0 → 4.12.1
+- `@fastify/static` 10.1.12 → 11.0.0
