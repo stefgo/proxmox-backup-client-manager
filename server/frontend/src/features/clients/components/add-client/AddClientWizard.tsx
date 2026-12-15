@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { KeyRound, X } from 'lucide-react';
 import { ActionButton, Card, Wizard, WizardStep } from '@stefgo/react-ui-components';
 import { CONNECTION_MODE, type CreatedInboundClient } from '@pbcm/shared';
@@ -10,15 +10,13 @@ import { StepInboundDetails } from './steps/StepInboundDetails';
 import { RegistrationTokenModal } from '../RegistrationTokenModal';
 import { StepOutboundDetails } from './steps/StepOutboundDetails';
 import { HeaderBreadcrumb } from '../../../app/HeaderBreadcrumb';
-import { isEditing } from '../../../../hooks/useEscapeToLeave';
+import { useUnsavedChangesGuard } from '../../../../hooks/useUnsavedChangesGuard';
+import { paths } from '../../../../lib/paths';
+import { hasAddClientInput } from '../../lib/addClientForm';
 
 interface AddClientWizardProps {
-    /** Leaves the flow and hands the work area back to the client list. */
-    onClose: () => void;
     /** A client was created and the list should catch up. */
     onCreated: () => void;
-    /** Leaves the flow onto the inbound client it created, once its token has been seen. */
-    onInboundCreated: (clientId: string) => void;
 }
 
 /**
@@ -39,13 +37,26 @@ interface AddClientWizardProps {
  * All form state lives in `useAddClientForm`, one level above the steps —
  * `Wizard` renders the current step alone, so a step holding its own inputs
  * would lose them on the way back.
+ *
+ * Leaving is a navigation to the client list, the flow's parent in the route tree, and
+ * asks first once anything has been entered (`useUnsavedChangesGuard`) — Escape, the
+ * header's button, Cancel and the sidebar alike.
  */
-export const AddClientWizard = ({ onClose, onCreated, onInboundCreated }: AddClientWizardProps) => {
+export const AddClientWizard = ({ onCreated }: AddClientWizardProps) => {
     const { mode, setMode, inbound, patchInbound, outbound, patchOutbound } = useAddClientForm();
     const [index, setIndex] = useState(0);
     const [creating, setCreating] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [created, setCreated] = useState<CreatedInboundClient | null>(null);
+
+    // Escape is used up while the token is on screen: that dialog refuses Escape of its
+    // own accord, because the token is shown exactly once.
+    const hasToken = created !== null;
+    const holdOnEscape = useCallback(() => hasToken, [hasToken]);
+    // Once the client exists the fields have done their work; there is nothing left to lose.
+    const { close, leave } = useUnsavedChangesGuard(hasAddClientInput(inbound, outbound) && !hasToken, 'newClient', {
+        onEscape: holdOnEscape,
+    });
 
     /**
      * Creates the inbound client, which then waits for its agent, and its registration
@@ -92,7 +103,7 @@ export const AddClientWizard = ({ onClose, onCreated, onInboundCreated }: AddCli
                 { fallback: 'Failed to create client' },
             );
             onCreated();
-            onClose();
+            leave();
         } catch (e) {
             setError(e instanceof Error ? e.message : String(e));
         } finally {
@@ -100,24 +111,6 @@ export const AddClientWizard = ({ onClose, onCreated, onInboundCreated }: AddCli
         }
     };
 
-    /**
-     * Escape leaves the wizard, exactly like the header's button — the same exit the
-     * client and tunnel editors give their forms.
-     *
-     * It listens on `window`, one step further out than every dialog and menu, which
-     * listen on `document` and stop the event there. So an open select closes on its
-     * own Escape and the wizard stays; the token dialog, which refuses Escape outright,
-     * swallows it without the wizard closing behind it. And not from a field, where Escape
-     * ends the typing and not the wizard.
-     */
-    useEffect(() => {
-        const onKeyDown = (e: KeyboardEvent) => {
-            if (e.key !== 'Escape' || e.defaultPrevented || isEditing(e.target)) return;
-            onClose();
-        };
-        window.addEventListener('keydown', onKeyDown);
-        return () => window.removeEventListener('keydown', onKeyDown);
-    }, [onClose]);
 
     const modeStep: WizardStep = {
         id: 'mode',
@@ -169,14 +162,14 @@ export const AddClientWizard = ({ onClose, onCreated, onInboundCreated }: AddCli
         <Card
             className="flex flex-col"
             title={<HeaderBreadcrumb current="Add Client">Add Client</HeaderBreadcrumb>}
-            action={<ActionButton icon={X} tooltip="Cancel" onClick={onClose} />}
+            action={<ActionButton icon={X} tooltip="Cancel" onClick={close} />}
             classNames={{ header: 'py-6 px-7' }}
         >
             <Wizard
                 steps={steps}
                 value={safeIndex}
                 onChange={setIndex}
-                onCancel={onClose}
+                onCancel={close}
                 onFinish={mode === CONNECTION_MODE.INBOUND ? handleCreateInbound : handleCreateOutbound}
                 finishLabel={mode === CONNECTION_MODE.INBOUND ? 'Add Client & Generate Token' : 'Create'}
                 finishIcon={KeyRound}
@@ -185,12 +178,13 @@ export const AddClientWizard = ({ onClose, onCreated, onInboundCreated }: AddCli
 
             {/* The client and its token exist on the server from here on — the dialog
                 is the only place the token is ever shown in full, so closing it ends the
-                flow, on the new client's page. */}
+                flow, on the new client's page. It replaces the wizard in the history: Back
+                from there goes to the list, not into a wizard whose token is gone. */}
             {created && (
                 <RegistrationTokenModal
                     token={created.token}
                     expiresAt={created.expiresAt}
-                    onClose={() => onInboundCreated(created.id)}
+                    onClose={() => leave(paths.client(created.id), { replace: true })}
                 />
             )}
         </Card>
