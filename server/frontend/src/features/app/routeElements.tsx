@@ -91,19 +91,11 @@ export function ClientsRoute() {
 }
 
 export function AddClientRoute() {
-    const navigate = useNavigate();
     const queryClient = useQueryClient();
-    const back = useBackPath();
 
-    return (
-        <AddClientWizard
-            onClose={() => navigate(back)}
-            onCreated={() => queryClient.invalidateQueries({ queryKey: queryKeys.clients.list() })}
-            // Replaces the wizard in the history: Back from the new client goes to the list,
-            // not into a wizard whose token is gone.
-            onInboundCreated={(clientId) => navigate(paths.client(clientId), { replace: true })}
-        />
-    );
+    // Leaving -- back to the list, or on to the client it created -- is the wizard's own,
+    // through its unsaved-changes guard.
+    return <AddClientWizard onCreated={() => queryClient.invalidateQueries({ queryKey: queryKeys.clients.list() })} />;
 }
 
 /**
