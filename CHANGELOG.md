@@ -1,3 +1,35 @@
+## [1.9.2](https://github.com/stefgo/proxmox-backup-client-manager/compare/v1.9.1...v1.9.2) (2026-12-15)
+
+### Dialogs answer to Return
+
+- **Confirmations can be answered from the keyboard.** Return confirms a question where
+  nothing is lost, such as distributing the fingerprint or generating a new token. Where
+  something is deleted, aborted or overwritten — deleting a client, a job or a repository,
+  aborting a run, starting a restore — focus starts on Cancel, so Return cancels and going
+  ahead takes Tab first. Before, every dialog put the focus on its × button, and Return
+  closed it.
+- **Forms in a dialog start in their first field**, ready to type, instead of on the ×.
+
+### Fixed
+
+- **The registration token of a new client can no longer be dismissed by accident.** The
+  dialog had a close button that took the keyboard focus when it opened, so a single Return
+  closed it before the token was copied — and the token is shown only once. "Done" is now
+  the only way out.
+- **"Add Client" asks before throwing away what was typed.** Escape, Cancel, the × in the
+  header and the sidebar left the wizard at once, even with a name or an address entered.
+  Now they ask first, as every editor does.
+
+### Dependency updates
+
+- `@stefgo/react-ui-components` 4.12.1 → 4.13.0
+
+### Bug Fixes
+
+* Ask before leaving the add-client wizard with input ([5fb8e72](https://github.com/stefgo/proxmox-backup-client-manager/commit/5fb8e72deb95429c4f4c02d575779fef4fb4dc65))
+* **deps:** update dependency @stefgo/react-ui-components to v4.13.0 ([cadd927](https://github.com/stefgo/proxmox-backup-client-manager/commit/cadd927c9564e9ce574959832bfdba6974aa0c20))
+* Hide the close button of the registration token dialog ([759c4d3](https://github.com/stefgo/proxmox-backup-client-manager/commit/759c4d34f81ef1404999f6b077ada3941ef68e63))
+
 ## [1.9.1](https://github.com/stefgo/proxmox-backup-client-manager/compare/v1.9.0...v1.9.1) (2026-12-13)
 
 ### Dependency updates
