@@ -13,7 +13,10 @@ interface RegistrationTokenModalProps {
  * with it.
  *
  * The server keeps only its hash, which is why neither the backdrop nor Escape dismisses
- * it and the only way out is the button.
+ * it and the only way out is the button. The × is hidden for the same reason, and for one
+ * more: the dialog focuses its first control on opening, which would otherwise be the ×,
+ * so a single Return -- the one that confirmed the wizard, pressed once too often -- closed
+ * it before the token was read.
  */
 export const RegistrationTokenModal = ({ token, expiresAt, onClose }: RegistrationTokenModalProps) => (
     <Modal
@@ -24,6 +27,7 @@ export const RegistrationTokenModal = ({ token, expiresAt, onClose }: Registrati
         size="md"
         closeOnOverlayClick={false}
         closeOnEscape={false}
+        hideCloseButton
         footer={
             <div className="flex justify-end">
                 <Button variant="primary" onClick={onClose}>Done</Button>

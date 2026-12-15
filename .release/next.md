@@ -9,3 +9,10 @@ dev keeps the text; the stable release from main empties this file again.
 
 Nothing inside an HTML comment is published.
 -->
+
+### Fixed
+
+- The registration token of a new client can no longer be dismissed by accident. The dialog
+  had a close button that took the keyboard focus when it opened, so a single Return closed
+  it before the token was copied — and the token is shown only once. "Done" is now the only
+  way out, as the dialog already intended.
