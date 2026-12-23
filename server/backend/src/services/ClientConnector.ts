@@ -12,6 +12,7 @@ import {
     type ClientRow,
 } from "../repositories/ClientRepository.js";
 import { WebSocketController } from "../controllers/WebSocketController.js";
+import { ProxyService } from "./ProxyService.js";
 import { appConfig } from "../config/AppConfig.js";
 
 /** What the operator is told when the agent refused the value from the wizard. */
@@ -35,6 +36,8 @@ const HANDSHAKE_TIMEOUT_MS = 10000;
 export class ClientConnector {
     private static reconnectTimers = new Map<string, NodeJS.Timeout>();
     private static reconnectAttempts = new Map<string, number>();
+    /** The socket each client is reached through, or is being dialled through. */
+    private static sockets = new Map<string, WebSocket>();
 
     /**
      * One of the agent's WebSocket routes, and the options the socket is opened with.
@@ -100,7 +103,7 @@ export class ClientConnector {
             return { ok: false, error: registration.error };
         }
 
-        const connected = await this.connectWithToken(
+        const connected = await this.openSession(
             id,
             outboundTargetAddress,
             registration.authToken,
@@ -263,15 +266,22 @@ export class ClientConnector {
     }
 
     /**
-     * Opens an agent session with a known token. The client does not have to exist in the
-     * database yet — onPersist creates it after a successful AUTH.
+     * Opens an agent session with a known token. With `onPersist` the client does not have to
+     * exist in the database yet: it is called once AUTH has succeeded and creates the client.
+     *
+     * The socket becomes the client's current one (`sockets`), and only the current one is
+     * followed by another attempt when it closes -- before the handshake as well as after a
+     * session that worked. One that was replaced closes too, and used to queue an attempt that
+     * replaced its own successor, whose close queued the next, without an end.
      */
-    private static connectWithToken(
+    private static openSession(
         id: string,
         outboundTargetAddress: string,
         authToken: string,
         onPersist?: (authToken: string, version: string | null) => void,
     ): Promise<boolean> {
+        // The id goes on the wire next to the token: the agent checks the pair and refuses
+        // a server that dials it under someone else's identity.
         const { url, options } = this.agentSocket(outboundTargetAddress, "/ws/agent");
         const wsUrl = `${url}?clientId=${encodeURIComponent(
             id,
@@ -279,52 +289,82 @@ export class ClientConnector {
         logger.info({ clientId: id, url }, "ClientConnector: connecting");
 
         return new Promise((resolve) => {
+            // A client that is only being added is retried by the operator, not from here:
+            // until AUTH has succeeded there is no row to reconnect.
+            let stored = !onPersist;
             let ws: WebSocket;
             try {
                 ws = new WebSocket(wsUrl, options);
             } catch (err) {
-                logger.error(
-                    { err, clientId: id },
-                    "ClientConnector: failed to create socket",
-                );
+                logger.error({ err, clientId: id }, "ClientConnector: failed to create socket");
+                if (stored) this.scheduleReconnect(id);
                 resolve(false);
                 return;
             }
 
-            const timeout = setTimeout(() => {
-                ws.terminate();
-                logger.warn({ clientId: id }, "ClientConnector: connection timed out");
+            this.release(id);
+            this.sockets.set(id, ws);
+
+            const lost = () => {
+                clearTimeout(timeout);
                 resolve(false);
+                if (this.sockets.get(id) !== ws) return;
+                this.sockets.delete(id);
+                if (stored) this.scheduleReconnect(id);
+            };
+
+            const timeout = setTimeout(() => {
+                logger.warn({ clientId: id }, "ClientConnector: connection timed out");
+                ws.terminate();
+                lost();
             }, HANDSHAKE_TIMEOUT_MS);
 
             ws.on("open", () => {
                 clearTimeout(timeout);
-                this.reconnectAttempts.delete(id);
                 WebSocketController.handleOutboundAgentConnection(
                     id,
                     ws,
-                    () => this.scheduleReconnect(id),
                     (authSuccess) => resolve(authSuccess),
-                    (version) => onPersist?.(authToken, version),
+                    (version) => {
+                        onPersist?.(authToken, version);
+                        stored = true;
+                        // Not on open: a socket the agent drops before the handshake is not
+                        // a connection that worked, and the delays have to go on growing.
+                        this.reconnectAttempts.delete(id);
+                    },
                 );
             });
 
             ws.on("error", (err) => {
-                clearTimeout(timeout);
-                logger.error(
-                    { err: err.message, clientId: id },
-                    "ClientConnector: connection error",
-                );
-                resolve(false);
+                // Terminated by release(): that is no failure of the client.
+                if (this.sockets.get(id) !== ws) return;
+                logger.error({ err: err.message, clientId: id }, "ClientConnector: connection error");
             });
 
-            // Safety net: a close that never produced an AUTH result must still settle
-            // the promise. A later resolve after a successful AUTH is a no-op.
-            ws.on("close", () => {
-                clearTimeout(timeout);
-                resolve(false);
-            });
+            // Follows every error as well.
+            ws.on("close", lost);
         });
+    }
+
+    /**
+     * Lets go of a client's current socket, so that its close queues nothing any more. One
+     * that has not finished its handshake is ended here; a session is ended by whoever
+     * replaces it (`ProxyService.registerClient`) or closes it.
+     */
+    private static release(clientId: string): void {
+        const socket = this.sockets.get(clientId);
+        if (!socket) return;
+        this.sockets.delete(clientId);
+        // One that is closing already is left to do so: its reason is still on the way.
+        const over = socket.readyState === socket.CLOSING || ProxyService.getClientSocket(clientId) === socket;
+        if (!over) socket.terminate();
+    }
+
+    private static clearTimer(clientId: string): void {
+        const timer = this.reconnectTimers.get(clientId);
+        if (!timer) return;
+        clearTimeout(timer);
+        this.reconnectTimers.delete(clientId);
     }
 
     /** Reconnects a client that already exists in the database. */
@@ -351,13 +391,8 @@ export class ClientConnector {
         }
         if (!authToken) return false;
 
-        const connected = await this.connectWithToken(
-            client.id,
-            client.outbound_target_address,
-            authToken,
-        );
-        if (!connected) this.scheduleReconnect(client.id);
-        return connected;
+        this.clearTimer(client.id);
+        return this.openSession(client.id, client.outbound_target_address, authToken);
     }
 
     /** Schedules a reconnect with backoff. Repeated calls collapse into one timer. */
@@ -391,12 +426,10 @@ export class ClientConnector {
         return this.connectClient(client);
     }
 
+    /** Stops dialling a client: no attempt is pending or under way any more. */
     static cancelReconnect(clientId: string): void {
-        const timer = this.reconnectTimers.get(clientId);
-        if (timer) {
-            clearTimeout(timer);
-            this.reconnectTimers.delete(clientId);
-        }
+        this.clearTimer(clientId);
         this.reconnectAttempts.delete(clientId);
+        this.release(clientId);
     }
 }

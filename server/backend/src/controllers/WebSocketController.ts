@@ -208,7 +208,6 @@ export class WebSocketController {
     static handleOutboundAgentConnection(
         clientId: string,
         socket: HeartbeatSocket,
-        onClose: () => void,
         onAuthResult?: (success: boolean) => void,
         onPersist?: (version: string | null) => void,
     ): void {
@@ -244,14 +243,11 @@ export class WebSocketController {
                 notifyAuthResult(true);
             },
             onAuthFailed: () => notifyAuthResult(false),
-            onClose,
         });
 
         // Covers all remaining failure paths: socket closed before AUTH completed, or
-        // after an error -- notifyAuthResult is a no-op if already called. onClose now
-        // runs only once a session was established: a close before that leaves no client
-        // row behind in the registration path, and connectClient schedules its own
-        // reconnect when the handshake fails.
+        // after an error -- notifyAuthResult is a no-op if already called. Whether another
+        // attempt follows is decided by ClientConnector, which watches the same close.
         socket.on("close", () => {
             notifyAuthResult(false);
         });
