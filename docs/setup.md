@@ -161,7 +161,7 @@ The `tunnel:` section is written with its defaults on first start, which is why
 | `backupParams` | Static arguments appended to every backup job, as a flat list of alternating flag and value (e.g. `["--all-file-systems", "true"]`). Must not contain `--backup-time`: the agent sets the snapshot time itself, and a run with it is refused. |
 | `restoreParams` | The same for restore jobs. |
 | `preScript` / `postScript` | Optional scripts: `preScript` runs before a backup, `postScript` after a backup or a restore. Arguments: `$1` = operation (`backup`/`restore`), `$2` = job name, and for `postScript` `$3` = how the run ended (`success`, `failed`, `abort`). **A non-zero exit from `preScript` aborts the backup**, and `postScript` does not run then. After a `preScript` that succeeded, `postScript` always runs — also when the tunnel could not be opened, the client could not be started or the run was aborted — so it can undo what `preScript` did. The next run waits until it has ended, so a script must not hang. The path is inside the container, so the script has to be mounted in. |
-| `queueDelaySeconds` | Seconds to wait before restarting a queued job (default: `5`). |
+| `queueDelaySeconds` | Seconds a queued backup waits before it starts once its turn has come (default: `5`). A backup is queued while another run of its job, or another job of this agent to the same datastore, is under way. |
 | `tunnelAcquireJitterSeconds` | Random delay (0..N seconds) before requesting the SSH reverse tunnel, so that many jobs firing in the same minute do not hit the tunnel limit at once. Outbound clients only; `0` disables it (default: `30`). |
 
 ### Storage and logging

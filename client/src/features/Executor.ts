@@ -24,6 +24,7 @@ import {
     buildRestoreArgs,
 } from "./execution/CommandBuilder.js";
 import { querySnapshot } from "./execution/SnapshotQuery.js";
+import { RunQueue, targetOf, type QueuedRun } from "./RunQueue.js";
 import { TunnelClient, TunnelLease } from "./TunnelClient.js";
 import type { HistoryRow } from "../repositories/JobHistoryRepository.js";
 
@@ -49,8 +50,9 @@ export interface JobRow {
 }
 
 export class Executor {
-    private static runningJobs = new Set<string>();
-    private static pendingJobs = new Map<string, string>();
+    private static readonly queue = new RunQueue();
+    /** Runs that have their turn and wait out `queueDelaySeconds` before they start. */
+    private static readonly delayed = new Map<string, { jobId: string; timer: NodeJS.Timeout }>();
     /**
      * Interrupted tunnel backups waiting for the server: their lease can only be requested
      * once it is connected. They stay `running` until then -- never a provisional `abort`,
@@ -241,35 +243,64 @@ export class Executor {
                 logger.info(
                     `Resuming queued job ${jobId} (runId: ${job.id})...`,
                 );
-                const delayMs = (config.queueDelaySeconds || 5) * 1000;
-                setTimeout(() => {
-                    Executor.executeBackup(job.id, jobId);
-                }, delayMs);
+                Executor.startDelayed(job.id, jobId);
             }
         } catch (e) {
             logger.error({ err: e }, "Failed to resume queued jobs");
         }
     }
 
+    private static queueDelayMs(): number {
+        return (config.queueDelaySeconds || 5) * 1000;
+    }
+
+    private static startDelayed(runId: string, jobId: string): void {
+        const timer = setTimeout(() => {
+            Executor.delayed.delete(runId);
+            void Executor.executeBackup(runId, jobId);
+        }, Executor.queueDelayMs());
+        Executor.delayed.set(runId, { jobId, timer });
+    }
+
     /**
-     * Frees the concurrency slot of a job and hands it over to a run that queued up
-     * while this one was busy. Every exit path of executeBackup has to go through
-     * here: leaving jobId in runningJobs blocks all later runs of that job until the
-     * agent restarts, and dropping a pendingJobs entry leaves its history row on
-     * 'queued' forever.
+     * Gives back what a run holds -- its job and its datastore -- and hands it to the runs
+     * that waited for it. Every exit path of executeBackup has to go through here: a place
+     * that is not given back blocks all later runs of the job, and of every other job to the
+     * same datastore, until the agent restarts.
      */
-    private static releaseJobSlot(jobId: string) {
-        this.runningJobs.delete(jobId);
+    private static releaseRun(runId: string): void {
+        Executor.startReleased(Executor.queue.release(runId));
+    }
 
-        const queuedRunId = this.pendingJobs.get(jobId);
-        if (!queuedRunId) return;
-        this.pendingJobs.delete(jobId);
+    private static startReleased(runs: QueuedRun[]): void {
+        for (const run of runs) {
+            logger.info(
+                `Starting queued job ${run.jobId} in ${Executor.queueDelayMs() / 1000}s...`,
+            );
+            Executor.startDelayed(run.runId, run.jobId);
+        }
+    }
 
-        const delayMs = (config.queueDelaySeconds || 5) * 1000;
-        logger.info(`Restarting queued job ${jobId} in ${delayMs / 1000}s...`);
-        setTimeout(() => {
-            Executor.executeBackup(queuedRunId, jobId);
-        }, delayMs);
+    /** Settles an aborted run that never started. */
+    private static endQueued(runId: string, jobId: string): void {
+        const queued = JobHistoryRepository.findQueuedJobs().find((run) => run.id === runId);
+        const endTime = new Date().toISOString();
+        const note = "Aborted on request while queued.";
+        try {
+            JobHistoryRepository.finishJob(runId, JOB_STATUS.ABORTED, endTime, null, null, note);
+        } catch (e) {
+            logger.error({ err: e }, "DB Update Error (abort while queued)");
+        }
+        Connection.send(WS_EVENTS.STATUS_UPDATE, {
+            id: runId,
+            jobId,
+            name: queued?.name || "Unknown Backup",
+            startTime: queued?.start_time ?? endTime,
+            endTime,
+            status: JOB_STATUS.ABORTED,
+            stderr: note,
+            type: "backup",
+        });
     }
 
     /**
@@ -277,39 +308,25 @@ export class Executor {
      * was told to stop -- it then reports its own end, as `abort`, like any other run.
      *
      * A run can be in two places. Under way, it is the ProcessRunner's: signalled if its
-     * CLI is running, marked if it is still waiting for a pre-script or a tunnel. Queued
-     * behind another run of its job, it is this class's, and ends here -- nothing was
-     * started that could report it.
-     *
-     * Not reachable is the run between those two: taken out of the queue, and waiting out
-     * `queueDelaySeconds` before it starts. It is answered as "not running", and can be
-     * aborted a few seconds later, once it is.
+     * CLI is running, marked if it is still waiting for a pre-script or a tunnel. Waiting for
+     * its turn, or waiting out `queueDelaySeconds` once it has it, the run is this class's
+     * and ends here -- nothing was started that could report it.
      */
     static abortRun(runId: string): string | null {
         if (ProcessRunner.abort(runId)) return null;
 
-        for (const [jobId, queuedRunId] of this.pendingJobs) {
-            if (queuedRunId !== runId) continue;
-            this.pendingJobs.delete(jobId);
+        const waiting = this.queue.cancel(runId);
+        if (waiting) {
+            this.endQueued(runId, waiting.jobId);
+            return null;
+        }
 
-            const queued = JobHistoryRepository.findQueuedJobs().find((run) => run.id === runId);
-            const endTime = new Date().toISOString();
-            const note = "Aborted on request while queued.";
-            try {
-                JobHistoryRepository.finishJob(runId, JOB_STATUS.ABORTED, endTime, null, null, note);
-            } catch (e) {
-                logger.error({ err: e }, "DB Update Error (abort while queued)");
-            }
-            Connection.send(WS_EVENTS.STATUS_UPDATE, {
-                id: runId,
-                jobId,
-                name: queued?.name || "Unknown Backup",
-                startTime: queued?.start_time ?? endTime,
-                endTime,
-                status: JOB_STATUS.ABORTED,
-                stderr: note,
-                type: "backup",
-            });
+        const delayed = this.delayed.get(runId);
+        if (delayed) {
+            clearTimeout(delayed.timer);
+            this.delayed.delete(runId);
+            this.endQueued(runId, delayed.jobId);
+            this.releaseRun(runId);
             return null;
         }
 
@@ -341,6 +358,7 @@ export class Executor {
                 "backup",
                 message,
             );
+            this.releaseRun(runId);
             return;
         }
 
@@ -375,22 +393,37 @@ export class Executor {
                 "Config resolution failed: " +
                     (e instanceof Error ? e.message : String(e)),
             );
+            this.releaseRun(runId);
             return;
         }
 
-        if (this.runningJobs.has(jobId)) {
-            if (this.pendingJobs.has(jobId)) {
-                logger.warn(
-                    `Job ${jobId} is already running and already has a pending trigger. Skipping additional request.`,
-                );
+        const run: QueuedRun = { runId, jobId, target: targetOf(jobConfigData.repository) };
+        // Pointed at another datastore while it waited: it gives this one back and asks anew.
+        if (this.queue.holdsOtherTarget(run)) this.releaseRun(runId);
+
+        const admission = this.queue.admit(run);
+        if (admission !== "start") {
+            // One resumed after a restart, or asking anew, has its history entry already.
+            const known = JobHistoryRepository.findQueuedJobs().some((queued) => queued.id === runId);
+            if (admission === "skipped") {
+                const reason = this.queue.isRunning(jobId)
+                    ? "Job already running and another one is already queued."
+                    : "Another run of this job is already queued.";
+                logger.warn({ jobId, runId }, `Skipping run: ${reason}`);
                 // Create a history entry for the skipped job
                 try {
-                    JobHistoryRepository.insertSkippedJob(
-                        runId,
-                        jobId,
-                        jobName,
-                        "Job already running and another one is already queued.",
-                    );
+                    if (known) {
+                        JobHistoryRepository.finishJob(
+                            runId,
+                            JOB_STATUS.SKIPPED,
+                            new Date().toISOString(),
+                            null,
+                            null,
+                            reason,
+                        );
+                    } else {
+                        JobHistoryRepository.insertSkippedJob(runId, jobId, jobName, reason);
+                    }
                 } catch (e) {
                     logger.error({ err: e }, "Failed to log skipped job");
                 }
@@ -402,26 +435,30 @@ export class Executor {
                     startTime: new Date().toISOString(),
                     endTime: new Date().toISOString(),
                     status: JOB_STATUS.SKIPPED,
-                    error: "Job already running and another one is already queued.",
+                    error: reason,
                     type: "backup",
                 });
                 return;
             }
 
             logger.info(
-                `Job ${jobId} is already running. Queuing for restart.`,
+                { jobId, runId },
+                this.queue.isRunning(jobId)
+                    ? "Job is already running; the run is queued"
+                    : "Another job is writing to the same datastore; the run is queued",
             );
-            this.pendingJobs.set(jobId, runId);
 
             try {
-                JobHistoryRepository.insertNewJob(
-                    runId,
-                    jobId,
-                    "backup",
-                    JOB_STATUS.QUEUED,
-                    new Date().toISOString(),
-                    jobName || "",
-                );
+                if (!known) {
+                    JobHistoryRepository.insertNewJob(
+                        runId,
+                        jobId,
+                        "backup",
+                        JOB_STATUS.QUEUED,
+                        new Date().toISOString(),
+                        jobName || "",
+                    );
+                }
             } catch (e) {
                 logger.error({ err: e }, "DB Log Error for queued job");
             }
@@ -437,7 +474,6 @@ export class Executor {
             return;
         }
 
-        this.runningJobs.add(jobId);
         // Known to an abort from here on, also while the pre-script below is running.
         ProcessRunner.expect(runId);
 
@@ -511,7 +547,7 @@ export class Executor {
             );
             removeTempKeyfile(tempKeyfilePath);
             ProcessRunner.forget(runId);
-            this.releaseJobSlot(jobId);
+            this.releaseRun(runId);
             return;
         }
 
@@ -535,7 +571,7 @@ export class Executor {
                 );
                 removeTempKeyfile(tempKeyfilePath);
                 ProcessRunner.forget(runId);
-                this.releaseJobSlot(jobId);
+                this.releaseRun(runId);
                 return;
             }
         }
@@ -554,7 +590,7 @@ export class Executor {
             repository: jobConfigData.repository,
             tunnelRequired: !!jobConfigData.tunnel?.required,
             // Hands the slot back and starts whatever queued up behind this run.
-            onSlotRelease: () => Executor.releaseJobSlot(jobId),
+            onSlotRelease: () => Executor.releaseRun(runId),
         });
     }
 

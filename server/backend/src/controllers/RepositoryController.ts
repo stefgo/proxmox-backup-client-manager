@@ -22,7 +22,8 @@ import {
 import { FingerprintObservations } from "../services/FingerprintObservations.js";
 import { isCurrentCopy, managedRepository } from "../services/JobSecrets.js";
 import { ProxyService } from "../services/ProxyService.js";
-import { pbsAuthHeader, RepositoryStatusService } from "../services/RepositoryStatusService.js";
+import { PbsCertificateError, pbsGet } from "../services/PbsClient.js";
+import { RepositoryStatusService } from "../services/RepositoryStatusService.js";
 
 /**
  * Decides whether a job's embedded repository copy belongs to the given repository.
@@ -291,24 +292,13 @@ export class RepositoryController {
         const { backupId } = query.data;
 
         try {
-            let baseUrl = repo.base_url;
-            if (baseUrl.endsWith("/")) baseUrl = baseUrl.slice(0, -1);
-
             // PBS filters by `backup-id` itself, so the other clients' snapshots are not
             // even transferred to this server.
             const filter = backupId ? `?backup-id=${encodeURIComponent(backupId)}` : "";
-            const url = `${baseUrl}/api2/json/admin/datastore/${repo.datastore}/snapshots${filter}`;
-            const authHeader = pbsAuthHeader(repo);
-
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 5000);
-
-            const res = await fetch(url, {
-                headers: { Authorization: authHeader },
-                signal: controller.signal,
-            });
-
-            clearTimeout(timeoutId);
+            const res = await pbsGet(
+                repo,
+                `/admin/datastore/${encodeURIComponent(repo.datastore)}/snapshots${filter}`,
+            );
 
             if (res.ok) {
                 // PBS is an external system, so its answer is checked like any other
@@ -316,7 +306,7 @@ export class RepositoryController {
                 // surfaced as "Failed to connect to PBS" -- which was wrong, the
                 // connection had worked.
                 const parsed = PbsSnapshotListSchema.safeParse(
-                    await res.json(),
+                    JSON.parse(res.body),
                 );
                 if (!parsed.success) {
                     return reply.code(502).send({
@@ -340,8 +330,9 @@ export class RepositoryController {
                     .code(502)
                     .send({ error: "Failed to fetch from PBS" });
             }
-        } catch {
-            return reply.code(502).send({ error: "Failed to connect to PBS" });
+        } catch (e) {
+            const error = e instanceof PbsCertificateError ? e.message : "Failed to connect to PBS";
+            return reply.code(502).send({ error });
         }
     }
 }

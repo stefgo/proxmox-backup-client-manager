@@ -254,7 +254,8 @@ leave no trace, items 9-14 the interplay of client credentials and per-run route
    Expected: no row in `clients`; the message says the PIN was rejected and where to read the
    current one. The wizard asks
    for no SSH details at all, so there is nothing half-written to check for.
-4. **Parallel jobs** — start two jobs of the same client at once.
+4. **Parallel jobs** — start two jobs of the same client at once, to two
+   datastores of one PBS. (Two to the same datastore run one after the other.)
    Expected: exactly **one** SSH connection, one forward per target repository, both runs
    succeed, the tunnel closes only after the second release.
 5. **Multiple repositories** — two jobs of one client against two PBS instances.

@@ -1274,7 +1274,7 @@ needs it. `tunnel.required` for a client with no credentials is rejected with `4
 `POST /v1/clients/:clientId/runs/:runId/abort`
 
 **Description:** Asks the client's agent to end a run that is under way — a backup, a
-restore, or a backup queued behind another run of its job. The server does not end the run
+restore, or a backup queued behind another run. The server does not end the run
 itself: the agent stops `proxmox-backup-client` (`SIGTERM`, `SIGKILL` after ten seconds) and
 reports the end through the `STATUS_UPDATE` every run ends with, as status `abort`. So the
 history, the webhooks (`job.aborted`) and the dashboard learn of it the way they learn of

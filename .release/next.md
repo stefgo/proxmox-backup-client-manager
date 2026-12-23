@@ -36,6 +36,20 @@ cases. The post-script is given the outcome as a third argument -- `success`, `f
 
 **Check your post-script**: it must cope with a backup that never started, and it must not hang.
 
+### Backups to the same datastore wait for each other
+
+Two jobs of one client that write to the same datastore now run one after the other; the second
+is shown as queued and can be aborted. Until now a Proxmox Backup Server refused it, because it
+locks the client's backup group, and the run failed. Jobs to different datastores still run side
+by side.
+
+### Repositories with a self-signed certificate show up as online
+
+The status and the snapshot list of a repository now accept the certificate whose fingerprint is
+stored, as the backups always have. Until now such a repository was shown as offline although
+its backups worked. The API token is only sent after the certificate was checked, and a
+certificate that does not match is named as the reason.
+
 ### A changed repository reaches its jobs as a whole
 
 "Distribute to clients" and saving a job now carry over everything the repository says --

@@ -32,6 +32,7 @@ vi.mock("./ProxyService.js", () => ({
 }));
 vi.mock("./FingerprintObservations.js", () => ({ FingerprintObservations: {} }));
 vi.mock("./RepositoryStatusService.js", () => ({}));
+vi.mock("./PbsClient.js", () => ({}));
 
 const { completeJobSecrets, isCurrentCopy, managedRepository } = await import("./JobSecrets.js");
 const { RepositoryController } = await import("../controllers/RepositoryController.js");

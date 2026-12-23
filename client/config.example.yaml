@@ -102,7 +102,8 @@ backupParams: []
 # Optional: Static parameters to always append to restore jobs
 restoreParams: []
 
-# Delay in seconds to wait before restarting a queued job
+# Delay in seconds before a queued backup starts once its turn has come. A backup is queued
+# while its job, or another job to the same datastore, is running.
 queueDelaySeconds: 5
 
 # Bytes of output kept per run, for stdout and stderr each (default: 262144 = 256 KB).

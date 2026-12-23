@@ -1,25 +1,11 @@
 import { REPOSITORY_STATUS } from "@pbcm/shared";
-import {
-    RepositoryConfigRepository,
-    type RepositoryRow,
-} from "../repositories/RepositoryConfigRepository.js";
+import type { RepositoryRow } from "../repositories/RepositoryConfigRepository.js";
+import { pbsGet } from "./PbsClient.js";
 
 export type RepositoryReachability = typeof REPOSITORY_STATUS.ONLINE | typeof REPOSITORY_STATUS.OFFLINE;
 
 /** How long a check is worth to the status report: as long as the dashboard keeps one. */
 const CACHE_MS = 30_000;
-
-/** How long a repository may take to answer before it counts as not answering. */
-const TIMEOUT_MS = 5000;
-
-/**
- * The Authorization header for the PBS API. The secret is decrypted here, for this one
- * request, and nowhere else.
- */
-export function pbsAuthHeader(repo: RepositoryRow): string {
-    const secret = RepositoryConfigRepository.findSecret(repo.id) ?? "";
-    return `PBSAPIToken ${repo.username}!${repo.tokenname || "token"}:${secret}`;
-}
 
 /**
  * Whether a repository answers: its datastore's status, asked of the Proxmox Backup Server
@@ -35,20 +21,11 @@ export class RepositoryStatusService {
      */
     static async check(repo: RepositoryRow): Promise<RepositoryReachability> {
         if (!repo.base_url || !repo.datastore) return REPOSITORY_STATUS.OFFLINE;
-        const baseUrl = repo.base_url.endsWith("/") ? repo.base_url.slice(0, -1) : repo.base_url;
-        const url = `${baseUrl}/api2/json/admin/datastore/${repo.datastore}/status`;
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), TIMEOUT_MS);
         try {
-            const res = await fetch(url, {
-                headers: { Authorization: pbsAuthHeader(repo) },
-                signal: controller.signal,
-            });
+            const res = await pbsGet(repo, `/admin/datastore/${encodeURIComponent(repo.datastore)}/status`);
             return res.ok ? REPOSITORY_STATUS.ONLINE : REPOSITORY_STATUS.OFFLINE;
         } catch {
             return REPOSITORY_STATUS.OFFLINE;
-        } finally {
-            clearTimeout(timeoutId);
         }
     }
 
