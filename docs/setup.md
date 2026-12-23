@@ -7,7 +7,7 @@ environment variables. This page is the reference for both; the installation its
 
 `config.yaml` is validated against a schema at startup, and an invalid value aborts the
 start with a message naming the field — a configuration error is not something to discover
-on the first tunnel lease hours later. Keys the schema does not know are preserved, so
+on the first tunnel lease hours later. A syntax error aborts it as well, naming the line. Keys the schema does not know are preserved, so
 anything you add by hand survives the next save; the server logs a warning for each one at
 startup (`Unknown key in config.yaml -- ignored`), so a misspelled key does not leave its
 default in force unnoticed. The file is created with defaults on

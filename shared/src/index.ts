@@ -15,3 +15,4 @@ export * from "./webhookEvent.js";
 export * from "./webhookTemplate.js";
 export * from "./backupFindings.js";
 export * from "./statusReport.js";
+export * from "./configSyntax.js";

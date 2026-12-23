@@ -8,6 +8,23 @@ upgrading. **Newest first.** The general procedure is in
 Server and agent speak one protocol version, so **update the agents in the same window as
 the server** whatever the release.
 
+## After 1.9.2
+
+Not yet part of a release; in the `dev` image.
+
+### A config.yaml with a syntax error stops the start
+
+A `config.yaml` with a syntax error -- a key that is there twice, a tab used as indentation, a
+quote that is never closed -- used to be read as far as possible, and the rest was lost
+without a word. Server and agent now end the start and log the line:
+
+```
+Invalid config.yaml -- line 12, column 1: this key is there twice
+```
+
+- **Check the file before upgrading**; one that worked in spite of such an error does not any
+  more. Correct the line and start again. Nothing in the file is changed.
+
 ## After 1.6.0
 
 Not yet part of a release; in the `main` and `dev` images.
