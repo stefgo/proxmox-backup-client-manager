@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { X, Save, ShieldCheck, ShieldAlert, Send } from 'lucide-react';
 import {
     RepositoryInputSchema,
-    normalizeFingerprint,
     type CertificateCheck,
     type DistributeResult,
     type ManagedRepository as Repository,
@@ -140,8 +139,8 @@ const CertificateCheckPanel = ({
 };
 
 /**
- * Pushes the stored fingerprint and secret to the jobs on connected clients, which keep
- * their own copy of both.
+ * Pushes the stored repository to the jobs on connected clients, which keep
+ * their own copy of it.
  *
  * Distribution always rolls out the *saved* values. Offering it while a field differs
  * would push something other than what is on screen, so the editor switches it off then.
@@ -176,7 +175,7 @@ const DistributePanel = ({ repository, unsaved }: { repository: Repository; unsa
                 title={
                     unsaved
                         ? 'Save the repository first — distribution rolls out the stored values.'
-                        : 'Push the stored fingerprint and secret to the jobs on all connected clients'
+                        : 'Push the stored repository to the jobs on all connected clients'
                 }
             >
                 <Send size={14} className="mr-1 inline" />
@@ -224,11 +223,6 @@ export const RepositoryEditor = ({ repository, onSave }: RepositoryEditorProps) 
     });
     const { draft, set, errors, isSaving } = form;
     const { close, leave } = useUnsavedChangesGuard(form.isDirty, 'repository');
-
-    // For the secret, anything typed in is unsaved by definition.
-    const credentialsDifferFromSaved =
-        normalizeFingerprint(draft.fingerprint) !== normalizeFingerprint(repository?.fingerprint) ||
-        draft.secret !== '';
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -321,10 +315,10 @@ export const RepositoryEditor = ({ repository, onSave }: RepositoryEditorProps) 
                             disabled={isSaving}
                         />
 
-                        {/* Below the fields it rolls out: jobs keep their own copy of the
-                            fingerprint and the secret, and this pushes both. */}
+                        {/* Below the fields it rolls out: jobs keep their own copy of
+                            them, and this pushes it. */}
                         {repository && (
-                            <DistributePanel repository={repository} unsaved={credentialsDifferFromSaved} />
+                            <DistributePanel repository={repository} unsaved={form.isDirty} />
                         )}
                     </div>
                 </div>

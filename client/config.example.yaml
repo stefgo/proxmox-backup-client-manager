@@ -112,8 +112,10 @@ queueDelaySeconds: 5
 # server, so the cap bounds all three. Values below 1024 are ignored with a warning.
 logCapBytes: 262144
 
-# Optional: Scripts to run before and after a job execution.
-# Arguments passed: $1 = operation (backup/restore), $2 = job name
-# If the script exits with a non-zero code, the operation will be aborted.
+# Optional: Scripts to run before a backup, and after a backup or restore.
+# Arguments passed: $1 = operation (backup/restore), $2 = job name,
+# and for the postScript $3 = how the run ended (success, failed, abort)
+# If the preScript exits with a non-zero code, the backup is aborted. After one that
+# succeeded the postScript always runs, whatever became of the backup.
 # preScript: "/path/to/pre-script.sh"
 # postScript: "/path/to/post-script.sh"

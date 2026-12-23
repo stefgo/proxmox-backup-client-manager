@@ -49,6 +49,15 @@ export function runEndStatus(code: number | null, abortRequested: boolean): stri
     return abortRequested ? JOB_STATUS.ABORTED : JOB_STATUS.FAILED;
 }
 
+function spawnClient(command: string, args: string[], env: NodeJS.ProcessEnv) {
+    return spawn(command, args, {
+        shell: false,
+        env,
+        // Standard IO pipes: [stdin, stdout, stderr, pipe3 (repository password)]
+        stdio: ["pipe", "pipe", "pipe", "pipe"],
+    });
+}
+
 /**
  * Everything that starts a child process and reports what became of it.
  *
@@ -109,7 +118,8 @@ export class ProcessRunner {
 
     /**
      * Runs a pre- or post-execution script if configured.
-     * The script is executed with two arguments: the operation type (backup/restore) and the job name.
+     * The script is executed with the operation type (backup/restore) and the job name, a
+     * post-script with the status the run ended with as well.
      * Script output (stdout/stderr) is streamed to the server via WebSocket.
      *
      * scriptPath is executed directly, without a shell. It must therefore be an
@@ -121,6 +131,7 @@ export class ProcessRunner {
      * @param type - The operation type ('backup' or 'restore').
      * @param jobName - The name of the job.
      * @param runId - The unique identifier for this job execution.
+     * @param outcome - The status of the run (`success`, `failed`, `abort`), for a post-script.
      * @returns A promise that resolves to true if the script finished successfully (exit code 0), false otherwise.
      */
     static async runScript(
@@ -128,6 +139,7 @@ export class ProcessRunner {
         type: string,
         jobName: string,
         runId: string,
+        outcome?: string,
     ): Promise<boolean> {
         logger.info(`Running script: ${scriptPath} ${type} "${jobName}"`);
 
@@ -140,7 +152,7 @@ export class ProcessRunner {
 
         return new Promise((resolve) => {
             try {
-                const child = spawn(scriptPath, [type, jobName], {
+                const child = spawn(scriptPath, outcome ? [type, jobName, outcome] : [type, jobName], {
                     shell: false,
                     env: { ...process.env },
                 });
@@ -276,7 +288,7 @@ export class ProcessRunner {
          * Backup only: hands the run's concurrency slot back and starts whatever queued
          * up behind it. A callback rather than a `releaseSlot: boolean`, so this module
          * stays unaware of the queue that Executor keeps — it only has to promise that
-         * every exit path calls it exactly once.
+         * every exit path calls it exactly once, after the post-script.
          */
         onSlotRelease?: () => void;
     }): Promise<void> {
@@ -296,8 +308,6 @@ export class ProcessRunner {
         } = spec;
         // Extended with `--backup-time` right before the spawn, see below.
         let args = spec.args;
-
-        const releaseSlotIfHeld = () => onSlotRelease?.();
 
         // A restore enters here; a backup was announced by the Executor before its pre-script.
         ProcessRunner.expect(runId);
@@ -338,44 +348,121 @@ export class ProcessRunner {
         // requested here, immediately before the spawn, and released again in every exit
         // path below — a lease that is never released blocks the tunnel until maxLeaseMs.
         let lease: TunnelLease | undefined;
+        // The snapshot a backup creates, once it is named.
+        let snapshot: string | undefined;
+
+        let ended = false;
+        /**
+         * The one way out of a run, whatever ended it: gives back what it held, records and
+         * reports the status, runs the post-script, and hands on the slot last -- the next
+         * run's pre-script must not meet this one's post-script. The post-script runs on
+         * every path that leads here, because it undoes what the pre-script did: a run whose
+         * tunnel failed has to thaw the file system as much as one that worked.
+         */
+        const end = async (outcome: {
+            status: string;
+            code?: number | null;
+            error?: string;
+            snapshotResult?: SnapshotQueryResult;
+        }): Promise<void> => {
+            if (ended) return;
+            ended = true;
+            const { status, code = null, error, snapshotResult } = outcome;
+
+            ProcessRunner.forget(runId);
+            TunnelClient.release(lease);
+            lease = undefined;
+            removeTempKeyfile(keyfilePath);
+            logStream.close();
+
+            if (stdoutLog.truncated || stderrLog.truncated) {
+                logger.warn(
+                    { runId, logCapBytes: config.logCapBytes },
+                    "Run output exceeded logCapBytes; the middle was dropped from the stored log",
+                );
+            }
+
+            const endTime = new Date().toISOString();
+            try {
+                JobHistoryRepository.finishJob(
+                    runId,
+                    status,
+                    endTime,
+                    code,
+                    stdoutLog.toDbValue(),
+                    stderrLog.toDbValue(),
+                    snapshotResult,
+                );
+            } catch (e) {
+                logger.error({ err: e }, "DB Update Error");
+            }
+
+            const finalPayload: ProtocolMap["STATUS_UPDATE"]["req"] = {
+                ...runningPayload,
+                status,
+                exitCode: code ?? undefined,
+                endTime,
+                error,
+                stdout: stdoutLog.toString(),
+                stderr: stderrLog.toString(),
+                // Explicitly null: a receiver that merges updates would keep the phase
+                // of the previous one otherwise.
+                phase: null,
+                snapshot,
+                snapshotDetails: snapshotResult?.details,
+                snapshotError: snapshotResult?.error,
+            };
+            Connection.send(WS_EVENTS.STATUS_UPDATE, finalPayload);
+
+            try {
+                if (!config.postScript) return;
+                const success = await ProcessRunner.runScript(
+                    config.postScript,
+                    jobType,
+                    jobName,
+                    runId,
+                    status,
+                );
+                // The run is already recorded as finished; a failing post-script turns a
+                // successful one into a failed one after the fact.
+                if (success || status !== JOB_STATUS.SUCCESS) return;
+
+                logger.error("Post-execution script failed.");
+                const stderrWithScript =
+                    stderrLog.toString() + "\nPost-execution script failed.";
+                Connection.send(WS_EVENTS.STATUS_UPDATE, {
+                    id: runId,
+                    jobId: jobId,
+                    name: jobName,
+                    startTime: startTime,
+                    status: JOB_STATUS.FAILED,
+                    exitCode: code ?? undefined,
+                    endTime: endTime,
+                    stdout: stdoutLog.toString(),
+                    stderr: stderrWithScript,
+                    type: jobType,
+                });
+                JobHistoryRepository.failJob(runId, stderrWithScript);
+            } catch (e) {
+                logger.error({ err: e }, "DB Update Error (Post-Script Failure)");
+            } finally {
+                onSlotRelease?.();
+            }
+        };
 
         /**
          * Ends the run as aborted if that was asked for before the CLI exists. Asked twice:
          * after the pre-script, so no tunnel is opened for a run that will not start, and
          * after the tunnel, which can take as long as the SSH handshake does.
          */
-        const abortedBeforeStart = (): boolean => {
+        const abortedBeforeStart = async (): Promise<boolean> => {
             if (!ProcessRunner.live.get(runId)?.abortRequested) return false;
-            ProcessRunner.forget(runId);
-            TunnelClient.release(lease);
-            lease = undefined;
-            releaseSlotIfHeld();
-            removeTempKeyfile(keyfilePath);
             logger.info(`${jobType} ${runId} aborted on request before it started`);
-
-            const endTime = new Date().toISOString();
-            try {
-                JobHistoryRepository.finishJob(
-                    runId,
-                    JOB_STATUS.ABORTED,
-                    endTime,
-                    null,
-                    null,
-                    ABORTED_NOTE,
-                );
-            } catch (e) {
-                logger.error({ err: e }, "DB Update Error (abort before start)");
-            }
-            Connection.send(WS_EVENTS.STATUS_UPDATE, {
-                ...runningPayload,
-                status: JOB_STATUS.ABORTED,
-                endTime,
-                stderr: ABORTED_NOTE,
-                phase: null,
-            });
+            stderrLog.append(ABORTED_NOTE);
+            await end({ status: JOB_STATUS.ABORTED });
             return true;
         };
-        if (abortedBeforeStart()) return;
+        if (await abortedBeforeStart()) return;
 
         try {
             if (tunnelRequired && repository) {
@@ -393,27 +480,17 @@ export class ProcessRunner {
         } catch (e: unknown) {
             const message = e instanceof Error ? e.message : String(e);
             logger.error({ err: e }, `Tunnel acquisition failed (${jobType})`);
-            ProcessRunner.forget(runId);
-            releaseSlotIfHeld();
-            removeTempKeyfile(keyfilePath);
-            ProcessRunner.finishFailedRun(
-                runId,
-                jobId,
-                jobName,
-                startTime,
-                jobType,
-                message,
-            );
+            stderrLog.append(message);
+            await end({ status: JOB_STATUS.FAILED, error: message });
             return;
         }
 
-        if (abortedBeforeStart()) return;
+        if (await abortedBeforeStart()) return;
 
         // A backup names its snapshot itself: `--backup-time` is fixed here, after the
         // queue and the tunnel lease, because the PBS refuses a time that is not after the
         // newest snapshot of the group. Recorded before the spawn, so a restart of the agent
         // can still find out afterwards whether the backup got through.
-        let snapshot: string | undefined;
         if (jobType === "backup") {
             const backupTime = Math.floor(Date.now() / 1000);
             snapshot = runSnapshotPath(requireClientId(), backupTime);
@@ -425,12 +502,19 @@ export class ProcessRunner {
             }
         }
 
-        const child = spawn(command, args, {
-            shell: false,
-            env: env,
-            // Standard IO pipes: [stdin, stdout, stderr, pipe3 (repository password)]
-            stdio: ["pipe", "pipe", "pipe", "pipe"],
-        });
+        const failedToStart = (err: Error): Promise<void> => {
+            logger.error({ err }, "Spawn Error");
+            stderrLog.append("\nSpawn Error: " + err.message);
+            return end({ status: JOB_STATUS.FAILED, error: err.message });
+        };
+
+        let child: ReturnType<typeof spawnClient>;
+        try {
+            child = spawnClient(command, args, env);
+        } catch (e) {
+            await failedToStart(e instanceof Error ? e : new Error(String(e)));
+            return;
+        }
         // Nothing awaits between the check above and here, so no abort can fall between.
         const liveRun = ProcessRunner.live.get(runId);
         if (liveRun) liveRun.child = child;
@@ -467,6 +551,8 @@ export class ProcessRunner {
         pipeOutput(child.stderr, process.stderr, "stderr");
 
         child.on("close", async (code: number | null) => {
+            // A CLI that could not be started closes as well.
+            if (ended) return;
             removeTempKeyfile(keyfilePath);
             // Before the status update below: the batched log frames are display-only,
             // but they must not arrive after the message that says the run is over.
@@ -501,136 +587,17 @@ export class ProcessRunner {
                     );
                 }
             }
-            TunnelClient.release(lease);
-            lease = undefined;
-
-            const endTime = new Date().toISOString();
-
-            if (stdoutLog.truncated || stderrLog.truncated) {
-                logger.warn(
-                    { runId, logCapBytes: config.logCapBytes },
-                    "Run output exceeded logCapBytes; the middle was dropped from the stored log",
-                );
-            }
-
-            try {
-                JobHistoryRepository.finishJob(
-                    runId,
-                    status,
-                    endTime,
-                    code,
-                    stdoutLog.toDbValue(),
-                    stderrLog.toDbValue(),
-                    snapshotResult,
-                );
-            } catch (e) {
-                logger.error({ err: e }, "DB Update Error");
-            }
-
-            const finalPayload: ProtocolMap["STATUS_UPDATE"]["req"] = {
-                id: runId,
-                jobId: jobId,
-                name: jobName,
-                startTime: startTime,
-                status: status,
-                exitCode: code ?? undefined,
-                endTime: endTime,
-                stdout: stdoutLog.toString(),
-                stderr: stderrLog.toString(),
-                type: jobType,
-                // Explicitly null: a receiver that merges updates would keep the phase
-                // of the previous one otherwise.
-                phase: null,
-                snapshot,
-                snapshotDetails: snapshotResult?.details,
-                snapshotError: snapshotResult?.error,
-            };
-            Connection.send(WS_EVENTS.STATUS_UPDATE, finalPayload);
-
-            // Post-Execution Script. The run is already recorded as finished; a
-            // failing post-script downgrades a successful run to failed after the
-            // fact, per the requirement that any error aborts the whole operation.
-            if (config.postScript) {
-                ProcessRunner.runScript(
-                    config.postScript,
-                    jobType,
-                    jobName,
-                    runId,
-                ).then((success) => {
-                    if (success || status !== JOB_STATUS.SUCCESS) return;
-
-                    logger.error("Post-execution script failed.");
-                    const stderrWithScript =
-                        stderrLog.toString() + "\nPost-execution script failed.";
-
-                    const downgraded: ProtocolMap["STATUS_UPDATE"]["req"] = {
-                        id: runId,
-                        jobId: jobId,
-                        name: jobName,
-                        startTime: startTime,
-                        status: JOB_STATUS.FAILED,
-                        exitCode: code ?? undefined,
-                        endTime: endTime,
-                        stdout: stdoutLog.toString(),
-                        stderr: stderrWithScript,
-                        type: jobType,
-                    };
-                    Connection.send(WS_EVENTS.STATUS_UPDATE, downgraded);
-
-                    try {
-                        JobHistoryRepository.failJob(runId, stderrWithScript);
-                    } catch (e) {
-                        logger.error(
-                            { err: e },
-                            "DB Update Error (Post-Script Failure)",
-                        );
-                    }
-                });
-            }
-
-            releaseSlotIfHeld();
+            await end({ status, code, snapshotResult });
         });
 
         child.on("error", (err: Error) => {
-            ProcessRunner.forget(runId);
-            TunnelClient.release(lease);
-            lease = undefined;
-            releaseSlotIfHeld();
-            removeTempKeyfile(keyfilePath);
-            logStream.close();
-            logger.error({ err: err }, "Spawn Error");
-
-            const errorMsg = err.message;
-            const endTime = new Date().toISOString();
-            stderrLog.append("\nSpawn Error: " + errorMsg);
-
-            const errorPayload: ProtocolMap["STATUS_UPDATE"]["req"] = {
-                id: runId,
-                jobId: jobId,
-                name: jobName,
-                startTime: startTime,
-                status: JOB_STATUS.FAILED,
-                endTime: endTime,
-                error: errorMsg,
-                stderr: stderrLog.toString(),
-                type: jobType,
-            };
-            Connection.send(WS_EVENTS.STATUS_UPDATE, errorPayload);
-
-            try {
-                // finishJob rather than failJob: it also writes end_time, which the
-                // backup path left empty on a spawn error.
-                JobHistoryRepository.finishJob(
-                    runId,
-                    JOB_STATUS.FAILED,
-                    endTime,
-                    null,
-                    null,
-                    stderrLog.toDbValue(),
-                );
-            } catch (e) {
-                logger.error({ err: e }, "DB Update Error (Spawn Failure)");
+            // Also emitted for a running process that could not be signalled. That one goes
+            // on, and `close` ends its run.
+            if (child.pid !== undefined) {
+                logger.error({ err, runId }, "Error on the running process");
+                return;
             }
+            void failedToStart(err);
         });
     }
 }

@@ -1594,14 +1594,14 @@ someone in the middle, and the operator has to verify it out of band.
 
 `POST /v1/repositories/:repositoryId/distribute`
 
-**Description:** Pushes the **stored** fingerprint and secret to every connected client that
-runs a job against this repository, via `JOB_SAVE_CONFIG`. Jobs are matched by
+**Description:** Pushes the **stored** repository -- address, datastore, user, token name,
+fingerprint and secret -- to every connected client that runs a job against it, via `JOB_SAVE_CONFIG`. Jobs are matched by
 `repository.repositoryId`, falling back to base URL plus datastore for jobs stored before that
-id existed. A job is only sent when its fingerprint or its secret differs from the stored one.
+id existed. A job is only sent when one of these differs from the stored value.
 
-The secret goes along because every job keeps its own copy of it -- the agent runs from its
-`jobs.json`, offline if need be. Without this, a rotated PBS token would reach a job only when
-someone saved it.
+Every job keeps its own copy of all of it -- the agent runs from its `jobs.json`, offline if
+need be. Without this, a rotated PBS token would reach a job only when someone saved it. After
+a changed address or datastore, the next backup of such a job goes there.
 
 An explicit operator action rather than an automatic fan-out on update: for a self-signed PBS
 the stored value is a human decision, and rolling it out should be one too. Offline clients are

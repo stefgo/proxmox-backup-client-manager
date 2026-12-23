@@ -25,6 +25,15 @@ Invalid config.yaml -- line 12, column 1: this key is there twice
 - **Check the file before upgrading**; one that worked in spite of such an error does not any
   more. Correct the line and start again. Nothing in the file is changed.
 
+### The post-script runs on every path
+
+After a `preScript` that succeeded, `postScript` now also runs when the backup never started --
+no tunnel, no client, aborted -- and gets the outcome as `$3` (`success`, `failed`, `abort`). The
+next run of the job waits for it.
+
+- **Check that the script copes with a backup that did not run**, and that it ends: one that
+  hangs now holds up the job.
+
 ## After 1.6.0
 
 Not yet part of a release; in the `main` and `dev` images.

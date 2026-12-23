@@ -1,4 +1,4 @@
-import type { BackupJob, Repository } from "@pbcm/shared";
+import { normalizeFingerprint, type BackupJob, type Repository } from "@pbcm/shared";
 import { RepositoryConfigRepository } from "../repositories/RepositoryConfigRepository.js";
 import { ProxyService } from "./ProxyService.js";
 
@@ -55,10 +55,24 @@ function sameLogin(a: Repository, b: Repository): boolean {
 }
 
 /**
+ * Whether a job's copy says what the managed repository says -- in every field a run uses,
+ * so a changed address or token name counts as much as a changed secret.
+ */
+export function isCurrentCopy(copy: Repository, managed: Repository): boolean {
+    return (
+        copy.repositoryId === managed.repositoryId &&
+        sameLogin(copy, managed) &&
+        normalizeFingerprint(copy.fingerprint) === normalizeFingerprint(managed.fingerprint) &&
+        copy.secret === managed.secret
+    );
+}
+
+/**
  * Fills the secrets a browser cannot send back into a job about to be saved on the agent.
  *
- * - The repository secret comes from the managed repository the copy names. That is the
- *   authoritative value, so saving a job also brings it up to date with the repository.
+ * - The repository comes from the managed one the copy names, as a whole: it is the
+ *   authoritative one, so saving a job also brings it up to date. Taking the secret alone
+ *   would pair a new token's secret with the old token's name.
  *   Without a managed repository (a job from before `repositoryId`), the job keeps the
  *   secret it already has -- but only for the same login, so a job pointed elsewhere
  *   never takes a secret that belongs to another PBS.
@@ -84,21 +98,19 @@ export async function completeJobSecrets(
     };
 
     if (job.repository) {
-        let secret = "";
+        let managed: Repository | undefined;
         if (job.repository.repositoryId) {
             try {
-                secret =
-                    RepositoryConfigRepository.findSecret(
-                        job.repository.repositoryId,
-                    ) ?? "";
+                managed = managedRepository(job.repository.repositoryId);
             } catch (e) {
                 return { error: e instanceof Error ? e.message : String(e) };
             }
         }
-        if (!secret) secret = job.repository.secret;
+        const repository = managed ?? job.repository;
+        let secret = repository.secret || job.repository.secret;
         if (!secret) {
             const previous = (await loadStored())?.repository;
-            if (previous && sameLogin(previous, job.repository)) {
+            if (previous && sameLogin(previous, repository)) {
                 secret = previous.secret;
             }
         }
@@ -107,7 +119,7 @@ export async function completeJobSecrets(
                 error: "No secret is stored for this repository — select the repository again.",
             };
         }
-        completed.repository = { ...job.repository, secret };
+        completed.repository = { ...repository, secret };
     }
 
     if (job.encryption?.enabled && !job.encryption.keyContent) {
@@ -124,11 +136,12 @@ export async function completeJobSecrets(
 }
 
 /**
- * The repository a restore reads from, built from the managed repository rather than from
- * the request: the browser no longer has the secret, and the request only selects one of
- * the configured repositories. Undefined when the id names none.
+ * A managed repository in the shape a job carries it, secret included. What a restore reads
+ * from, too: the browser does not have the secret, and its request only selects one of the
+ * configured repositories. Undefined when the id names none; throws when the stored secret
+ * cannot be decrypted.
  */
-export function restoreRepository(repositoryId: string): Repository | undefined {
+export function managedRepository(repositoryId: string): Repository | undefined {
     const row = RepositoryConfigRepository.findById(repositoryId);
     if (!row?.base_url || !row.datastore || !row.username) return undefined;
     return {

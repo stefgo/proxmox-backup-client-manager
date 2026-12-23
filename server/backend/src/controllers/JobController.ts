@@ -8,7 +8,7 @@ import { TunnelLease } from "./websocket/TunnelLease.js";
 import {
     completeJobSecrets,
     redactJob,
-    restoreRepository,
+    managedRepository,
 } from "../services/JobSecrets.js";
 
 /**
@@ -182,7 +182,7 @@ export class JobController {
         }
 
         try {
-            const repository = restoreRepository(repositoryId);
+            const repository = managedRepository(repositoryId);
             if (!repository) {
                 return reply.code(400).send({
                     error: "This repository is not configured on this server",

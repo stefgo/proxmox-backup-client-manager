@@ -12,6 +12,7 @@ import {
     firstIssue,
     type CertificateCheck,
     type DistributeResult,
+    type Repository,
 } from "@pbcm/shared";
 import { probeCertificate, logger } from "@pbcm/shared/node";
 import {
@@ -19,6 +20,7 @@ import {
     type RepositoryRow,
 } from "../repositories/RepositoryConfigRepository.js";
 import { FingerprintObservations } from "../services/FingerprintObservations.js";
+import { isCurrentCopy, managedRepository } from "../services/JobSecrets.js";
 import { ProxyService } from "../services/ProxyService.js";
 import { pbsAuthHeader, RepositoryStatusService } from "../services/RepositoryStatusService.js";
 
@@ -88,15 +90,15 @@ export class RepositoryController {
     }
 
     /**
-     * Pushes the stored fingerprint and secret to every connected client that runs a job
-     * against this repository. An explicit operator action rather than an automatic
+     * Pushes the stored repository -- address, datastore, user, token, fingerprint and
+     * secret -- to every connected client that runs a job against it. An explicit operator action rather than an automatic
      * fan-out on update: for a self-signed PBS the stored fingerprint is a human decision,
      * and rolling it out should be one too. Offline clients are reported, not queued —
      * they pick the values up on the next regular job save.
      *
-     * The secret goes along because a job keeps its own copy of it: the agent runs from
-     * `jobs.json`. Without this, a rotated PBS token would only reach a job when someone
-     * happened to save it.
+     * A job keeps its own copy of all of it, because the agent runs from `jobs.json`.
+     * Without this, a rotated PBS token would only reach a job when someone happened to
+     * save it.
      */
     static async distribute(request: FastifyRequest, reply: FastifyReply) {
         const { repositoryId } = request.params as { repositoryId: string };
@@ -105,13 +107,18 @@ export class RepositoryController {
         if (!repo)
             return reply.code(404).send({ error: "Repository not found" });
 
-        let secret: string;
+        let managed: Repository | undefined;
         try {
-            secret = RepositoryConfigRepository.findSecret(repo.id) ?? "";
+            managed = managedRepository(repo.id);
         } catch (e) {
             return reply
                 .code(500)
                 .send({ error: e instanceof Error ? e.message : String(e) });
+        }
+        if (!managed) {
+            return reply
+                .code(500)
+                .send({ error: "Repository record is incomplete" });
         }
 
         const updated: { clientId: string; jobId: string; jobName: string }[] =
@@ -124,25 +131,11 @@ export class RepositoryController {
                 // A job without an id would be saved as a new one on the client and
                 // silently duplicate the schedule.
                 if (!job.id) continue;
-                if (
-                    normalizeFingerprint(job.repository.fingerprint) ===
-                        normalizeFingerprint(repo.fingerprint) &&
-                    job.repository.secret === secret
-                ) {
-                    continue;
-                }
+                if (isCurrentCopy(job.repository, managed)) continue;
 
                 // From the cache, which still holds the job's own secrets -- the
                 // encryption key travels back unchanged.
-                const patched = {
-                    ...job,
-                    repository: {
-                        ...job.repository,
-                        repositoryId: repo.id,
-                        fingerprint: repo.fingerprint ?? undefined,
-                        secret,
-                    },
-                };
+                const patched = { ...job, repository: managed };
 
                 try {
                     const result = await ProxyService.sendRequest(
@@ -178,7 +171,7 @@ export class RepositoryController {
             ProxyService.refreshJobCache(clientId).catch((e) =>
                 logger.error(
                     { err: e, clientId },
-                    "Failed to refresh cache after fingerprint distribution",
+                    "Failed to refresh cache after repository distribution",
                 ),
             );
         }
@@ -192,7 +185,7 @@ export class RepositoryController {
 
         logger.info(
             { repositoryId, updated: updated.length, failed: failed.length },
-            "Repository credentials distributed to connected clients",
+            "Repository distributed to connected clients",
         );
 
         return { updated, failed, skippedOffline } satisfies DistributeResult;

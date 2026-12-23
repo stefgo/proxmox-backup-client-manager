@@ -55,7 +55,7 @@ export const JobRepositorySelect = ({
     const handleSelect = (repo: Repository) => {
         onSelect({
             // Carried into the job so the server can tell which managed repository this
-            // copy came from — needed to push an updated fingerprint later.
+            // copy came from — on save it takes the current values from there.
             repositoryId: String(repo.id),
             baseUrl: repo.baseUrl,
             datastore: repo.datastore,
@@ -76,6 +76,9 @@ export const JobRepositorySelect = ({
     };
 
     const isCurrentRepo = (repo: Repository) => {
+        // By id: the job's copy may be behind the repository, and two repositories may
+        // differ in nothing but the token.
+        if (selectedRepository?.repositoryId) return selectedRepository.repositoryId === repo.id;
         return selectedRepository?.baseUrl === repo.baseUrl &&
             selectedRepository?.datastore === repo.datastore &&
             selectedRepository?.username === repo.username;

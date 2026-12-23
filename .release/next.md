@@ -26,6 +26,23 @@ that are never closed: such a file kept working so far and does not any more.
 - An agent that keeps refusing is tried less and less often, up to once a minute, instead of
   every five seconds.
 
+### The post-script always runs
+
+After a pre-script that succeeded, the post-script now runs whatever became of the backup: also
+when the tunnel could not be opened, `proxmox-backup-client` could not be started or the run was
+aborted before it began. Until now a file system frozen by the pre-script stayed frozen in these
+cases. The post-script is given the outcome as a third argument -- `success`, `failed` or
+`abort` -- and the next run of the job waits until it has ended.
+
+**Check your post-script**: it must cope with a backup that never started, and it must not hang.
+
+### A changed repository reaches its jobs as a whole
+
+"Distribute to clients" and saving a job now carry over everything the repository says --
+address, datastore, user, token name, fingerprint and secret. Until now a new token's secret was
+sent without its name, so the jobs could no longer log in, and a changed address did not arrive.
+The job editor also marks the right repository when two differ only in their token.
+
 ### Dependency updates
 
 - `semver` 7.5.4 → 7.8.6

@@ -157,7 +157,7 @@ export const probeCertificate = (id: RepositoryId) =>
         fallback: 'Certificate check failed',
     });
 
-/** Pushes the stored fingerprint and secret to the jobs on connected clients. */
+/** Pushes the stored repository to the jobs on connected clients. */
 export const distributeRepository = (id: RepositoryId) =>
     api.post(`/api/v1/repositories/${id}/distribute`, undefined, DistributeResultSchema, {
         fallback: 'Distribution failed',
