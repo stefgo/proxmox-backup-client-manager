@@ -19,6 +19,8 @@ export interface RestoreDraft {
      * expensive mistake of the two.
      */
     useTunnel: boolean;
+    /** Whether the run's log names every restored file. Off: it is a line per file. */
+    listFiles: boolean;
 }
 
 const INDEX_SUFFIX = /\.(didx|fidx|blob)$/;
@@ -62,6 +64,7 @@ export function restoreDraftFrom(
         targetPath: '',
         archives: restorableArchives(snapshot),
         useTunnel: true,
+        listFiles: false,
     };
 }
 
@@ -94,6 +97,7 @@ export function restoreInputFrom(draft: RestoreDraft, subject: RestoreSubject): 
         // Only when it is actually on offer: a client without credentials would have the
         // request refused for a box it was never shown.
         tunnel: subject.tunnelAvailable ? { required: draft.useTunnel } : undefined,
+        listFiles: draft.listFiles,
     };
 }
 
@@ -121,6 +125,8 @@ export const restoreFieldOf: FieldOf<RestoreDraft> = (path) => {
             return path[0];
         case 'tunnel':
             return 'useTunnel';
+        case 'listFiles':
+            return 'listFiles';
         default:
             return null;
     }

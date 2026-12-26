@@ -33,6 +33,7 @@ const draft = (changes: Partial<RestoreDraft> = {}): RestoreDraft => ({
     targetPath: '/restore',
     archives: ['etc.pxar.didx', 'root.pxar.didx'],
     useTunnel: true,
+    listFiles: false,
     ...changes,
 });
 
@@ -89,6 +90,7 @@ describe('restoreDraftFrom', () => {
             targetPath: '',
             archives: ['etc.pxar.didx', 'root.pxar.didx'],
             useTunnel: true,
+            listFiles: false,
         });
     });
 });
@@ -109,7 +111,12 @@ describe('restoreInputFrom', () => {
             repositoryId: '7',
             archives: ['etc.pxar', 'root.pxar'],
             tunnel: undefined,
+            listFiles: false,
         });
+    });
+
+    it('carries the choice to list the restored files', () => {
+        expect(check(draft({ listFiles: true })).input?.listFiles).toBe(true);
     });
 
     it('carries the tunnel choice only for a client that has a tunnel', () => {

@@ -162,7 +162,7 @@ export class JobController {
                 .code(400)
                 .send({ error: parsed.error.issues[0].message });
         }
-        const { snapshot, targetPath, repositoryId, archives, encryption, tunnel } =
+        const { snapshot, targetPath, repositoryId, archives, encryption, tunnel, listFiles } =
             parsed.data;
         const runId = randomUUID();
         // The route is the operator's choice here, exactly as it is for a backup job — and
@@ -215,6 +215,7 @@ export class JobController {
                 archives,
                 encryption,
                 tunnel: tunneled ? { required: true } : undefined,
+                listFiles,
             });
             return { status: "triggered", runId };
         } catch (e: unknown) {

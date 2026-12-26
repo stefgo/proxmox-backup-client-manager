@@ -23,6 +23,7 @@ import {
     buildBackupArgs,
     buildRestoreArgs,
 } from "./execution/CommandBuilder.js";
+import { restoreFrame } from "./execution/RestoreLog.js";
 import { querySnapshot } from "./execution/SnapshotQuery.js";
 import { RunQueue, targetOf, type QueuedRun } from "./RunQueue.js";
 import { TunnelClient, TunnelLease } from "./TunnelClient.js";
@@ -611,6 +612,9 @@ export class Executor {
         const command = config.executable || "proxmox-backup-client";
         let args: string[];
         const env: NodeJS.ProcessEnv = { ...process.env };
+        // The CLI has no option for it: it names each file it extracts at debug level, and
+        // the level comes from this variable alone. Left as inherited otherwise.
+        if (payload.listFiles) env.PBS_LOG = "debug";
         const jobType = "restore";
         const jobName = `Restore: ${snapshot}`;
 
@@ -700,6 +704,12 @@ export class Executor {
             keyfilePath: tempKeyfilePath,
             repository,
             tunnelRequired: !!payload?.tunnel?.required,
+            frame: restoreFrame({
+                snapshot,
+                // The one buildRestoreArgs took; it has thrown if there was none.
+                archive: payload.archives[0],
+                targetPath: payload.targetPath,
+            }),
             // A restore holds no slot: it is not scheduled and cannot queue.
         });
     }

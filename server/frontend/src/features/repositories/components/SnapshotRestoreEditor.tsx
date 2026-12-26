@@ -211,6 +211,16 @@ export const SnapshotRestoreEditor = ({ onCancel, snapshot, repo, clients = EMPT
                         />
                     )}
 
+                    <Checkbox
+                        label="List restored files in the log"
+                        hint="One line per file. The middle of a very long list is cut."
+                        checked={draft.listFiles}
+                        onChange={() => change({ listFiles: !draft.listFiles })}
+                        error={errors.listFiles}
+                        disabled={isStarting}
+                        classNames={{ label: 'text-sm text-text-muted' }}
+                    />
+
                     <div className="flex flex-col gap-2">
                         {/* Typed or picked: a directory that does not exist yet cannot be
                             clicked, and a known path is quicker typed than walked to. */}

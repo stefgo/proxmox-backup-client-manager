@@ -6,6 +6,7 @@ import { JOB_STATUS, jobRunEventKind, type RunSnapshotDetails } from '@pbcm/shar
 import { Badge, Button, DataMultiView, EmptyState, PAGE_SIZE, listPagination } from '@stefgo/react-ui-components';
 import { DataListDef, type Controllable, type PaginationProps } from '@stefgo/react-ui-components';
 import { runOutput, type RunOutput } from '../lib/runOutput';
+import { appendLiveLog } from '../lib/liveLog';
 import { runSummary } from '../lib/runSummary';
 import { RunLog } from './RunLog';
 import { RunStatusBadge } from './RunStatusBadge';
@@ -138,7 +139,7 @@ export const BaseHistoryList = ({
             if (!jobId || !output) return;
             setLiveLogs((prev) => ({
                 ...prev,
-                [jobId]: [...(prev[jobId] || []), output],
+                [jobId]: appendLiveLog(prev[jobId], output),
             }));
         });
     }, []);

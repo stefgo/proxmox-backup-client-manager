@@ -1037,6 +1037,9 @@ The restore process is complex and distributed across:
       tunnel has no choice to make, and an inert switch would raise a question the operator
       cannot act on from here — and defaulted to on, because a client that has a tunnel
       usually has it for want of a direct route.
+    - **List restored files in the log** — off by default, sent as `listFiles`. While such a
+      run is live, the history list keeps only the newest 256 KB of it (`lib/liveLog.ts` in
+      `features/history`).
 4. `POST /api/v1/clients/:id/restore`: Triggers the restore command on the client. The tunnel
    choice travels in that one request as `tunnel: { required }`; the backend rejects a request
    asking for a route the client has no credentials for.

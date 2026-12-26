@@ -23,6 +23,7 @@ vi.mock("./RunPreparation.js", () => ({ removeTempKeyfile: vi.fn() }));
 vi.mock("./SnapshotQuery.js", () => ({ querySnapshot: async () => ({ details: null, error: null }) }));
 
 const { ProcessRunner, runEndStatus } = await import("./ProcessRunner.js");
+const { restoreFrame } = await import("./RestoreLog.js");
 
 let dir: string;
 const script = (name: string, body: string): string => {
@@ -128,6 +129,33 @@ describe("the end of a run", () => {
         expect(await run(script("ok.sh", "exit 0"))).toHaveBeenCalledTimes(1);
         config.postScript = path.join(dir, "missing");
         expect(await run(script("ok.sh", "exit 0"))).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("the log of a restore", () => {
+    const frame = restoreFrame({ snapshot: "host/c1/x", archive: "root.pxar", targetPath: "/restore" });
+    // The slot callback is what `run` waits on; a real restore passes none.
+    const restore = (command: string) => run(command, { jobId: undefined, jobType: "restore", frame });
+    const stored = () => history.finishJob.mock.calls[0][5] as string;
+    const sent = (type: string) => send.mock.calls.filter((c) => c[0] === type).map((c) => c[1]);
+
+    it("says what was restored although the client prints nothing", async () => {
+        await restore(script("ok.sh", "exit 0"));
+        expect(stored()).toMatch(
+            /^Starting restore: host\/c1\/x\nArchive: root\.pxar\nTarget: \/restore\nRestore finished\nDuration: \d+\.\d\ds\n$/,
+        );
+        expect(sent("LOG_UPDATE").filter((p) => p.stream === "stderr").map((p) => p.output).join("")).toContain(frame.intro);
+    });
+
+    it("is there from the start, for a page opened while the restore runs", async () => {
+        await restore(script("ok.sh", "exit 0"));
+        expect(sent("STATUS_UPDATE")[0]).toMatchObject({ status: "running", stderr: frame.intro });
+        expect(history.startRunningJob.mock.calls[0][5]).toBe(frame.intro);
+    });
+
+    it("keeps the reason of a failure as the last line", async () => {
+        await restore(script("bad.sh", "echo 'Error: no such archive' >&2; exit 1"));
+        expect(stored()).toBe(`${frame.intro}Error: no such archive\n`);
     });
 });
 

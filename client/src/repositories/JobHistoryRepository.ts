@@ -459,9 +459,11 @@ export class JobHistoryRepository {
         type: string,
         startTime: string,
         name: string | null,
+        /** What the log already says at the start; see RestoreLog.ts. */
+        stderr: string | null = null,
     ): void {
         if (this.load().has(id)) {
-            this.update(id, { status: "running", startTime });
+            this.update(id, { status: "running", startTime, stderr });
             this.changed();
             return;
         }
@@ -475,7 +477,7 @@ export class JobHistoryRepository {
             endTime: null,
             exitCode: null,
             stdout: null,
-            stderr: null,
+            stderr,
         });
     }
 

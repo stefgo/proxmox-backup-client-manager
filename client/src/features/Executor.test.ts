@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BackupJob } from "@pbcm/shared";
+import type { BackupJob, RestoreSnapshotPayload } from "@pbcm/shared";
 
 const jobs = vi.hoisted(() => new Map<string, unknown>());
 const history = vi.hoisted(() => ({
@@ -12,6 +12,8 @@ const runner = vi.hoisted(() => ({
     /** The runs under way, and how each one hands its place on. */
     started: new Map<string, () => void>(),
     finishFailedRun: vi.fn(),
+    /** The environment of the run started last. */
+    env: {} as NodeJS.ProcessEnv,
 }));
 
 vi.mock("../core/Config.js", () => ({ config: { queueDelaySeconds: 5 } }));
@@ -38,7 +40,8 @@ vi.mock("./execution/ProcessRunner.js", () => ({
         forget: vi.fn(),
         abort: () => false,
         finishFailedRun: runner.finishFailedRun,
-        runProxmoxClient: async (spec: { runId: string; onSlotRelease: () => void }) => {
+        runProxmoxClient: async (spec: { runId: string; env: NodeJS.ProcessEnv; onSlotRelease: () => void }) => {
+            runner.env = spec.env;
             runner.started.set(spec.runId, spec.onSlotRelease);
         },
     },
@@ -47,6 +50,18 @@ vi.mock("./execution/ProcessRunner.js", () => ({
 const { Executor } = await import("./Executor.js");
 
 const job = (datastore: string) => ({ repository: { baseUrl: "https://pbs:8007", datastore } }) as Partial<BackupJob>;
+const restore = async (listFiles?: boolean) => {
+    await Executor.executeRestore("restore", {
+        runId: "restore",
+        snapshot: "host/c1/2026-01-02T03:04:05Z",
+        targetPath: "/restore",
+        archives: ["root.pxar"],
+        listFiles,
+    } as RestoreSnapshotPayload);
+    // It holds no place, so there is none to hand back.
+    runner.started.delete("restore");
+    return runner.env;
+};
 const under = () => [...runner.started.keys()];
 const finish = (runId: string) => {
     const release = runner.started.get(runId)!;
@@ -73,6 +88,16 @@ afterEach(async () => {
 });
 
 describe("Executor", () => {
+    it("has the CLI list the files of a restore only when asked, and of no other run", async () => {
+        vi.stubEnv("PBS_LOG", undefined);
+        expect((await restore(true)).PBS_LOG).toBe("debug");
+        expect(process.env.PBS_LOG).toBeUndefined();
+        expect((await restore()).PBS_LOG).toBeUndefined();
+        vi.stubEnv("PBS_LOG", "warn");
+        expect((await restore(false)).PBS_LOG).toBe("warn");
+        vi.unstubAllEnvs();
+    });
+
     it("runs two jobs to the same datastore one after the other, and another beside them", async () => {
         await Executor.executeBackup("r1", "home");
         await Executor.executeBackup("r2", "etc");

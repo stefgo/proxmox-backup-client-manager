@@ -430,6 +430,8 @@ export const RestoreRequestSchema = RestoreJobSchema.pick({
     tunnel: true,
 }).extend({
     repositoryId: z.string().min(1),
+    /** Whether the log names every restored file. Absent means it does not. */
+    listFiles: z.boolean().optional(),
 });
 
 /**
@@ -594,6 +596,8 @@ export const RestoreSnapshotPayloadSchema = z.object({
     // missing entry would silently leave every tunnelled restore going direct. Absent
     // means direct, which is also what a client without credentials always gets.
     tunnel: TunnelModeSchema.optional(),
+    /** See RestoreRequestSchema; an agent that does not know it restores without the list. */
+    listFiles: z.boolean().optional(),
 });
 
 export const FsListRequestSchema = z.object({

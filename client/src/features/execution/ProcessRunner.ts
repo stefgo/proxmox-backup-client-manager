@@ -17,6 +17,7 @@ import { LogStream } from "../../core/LogStream.js";
 import { TunnelClient, TunnelLease } from "../TunnelClient.js";
 import { removeTempKeyfile } from "./RunPreparation.js";
 import { backupTimeArgs } from "./CommandBuilder.js";
+import type { RunFrame } from "./RestoreLog.js";
 import { querySnapshot, type SnapshotQueryResult } from "./SnapshotQuery.js";
 import { requireClientId } from "../../core/Identity.js";
 
@@ -284,6 +285,8 @@ export class ProcessRunner {
         keyfilePath?: string;
         repository?: Repository;
         tunnelRequired: boolean;
+        /** Restore only: what the agent adds to the log of a CLI that says next to nothing. */
+        frame?: RunFrame;
         /**
          * Backup only: hands the run's concurrency slot back and starts whatever queued
          * up behind it. A callback rather than a `releaseSlot: boolean`, so this module
@@ -304,6 +307,7 @@ export class ProcessRunner {
             keyfilePath,
             repository,
             tunnelRequired,
+            frame,
             onSlotRelease,
         } = spec;
         // Extended with `--backup-time` right before the spawn, see below.
@@ -323,6 +327,7 @@ export class ProcessRunner {
                 jobType,
                 startTime,
                 jobName,
+                frame?.intro,
             );
         } catch (e) {
             logger.error({ err: e }, "DB Log Error");
@@ -336,13 +341,24 @@ export class ProcessRunner {
             status: JOB_STATUS.RUNNING,
             type: jobType,
         };
-        Connection.send(WS_EVENTS.STATUS_UPDATE, runningPayload);
+        // The intro goes along here and into the history file, because log frames are not
+        // replayed: a page opened after they were sent would show no output until the end.
+        Connection.send(WS_EVENTS.STATUS_UPDATE, {
+            ...runningPayload,
+            stderr: frame?.intro,
+        });
 
         // Bounded, because all three destinations of this output — memory for the length
         // of the run, the history file, and the sync to the server — pay for every byte.
         const stdoutLog = new CappedLog(config.logCapBytes);
         const stderrLog = new CappedLog(config.logCapBytes);
         const logStream = new LogStream(runId);
+        // On stderr, where the CLI logs too: the dashboard shows stdout only without it.
+        const note = (text: string) => {
+            stderrLog.append(text);
+            logStream.push("stderr", text);
+        };
+        if (frame) note(frame.intro);
 
         // A job configured for the tunnel reaches the PBS only through it. The lease is
         // requested here, immediately before the spawn, and released again in every exit
@@ -508,6 +524,7 @@ export class ProcessRunner {
             return end({ status: JOB_STATUS.FAILED, error: err.message });
         };
 
+        const spawnedAt = Date.now();
         let child: ReturnType<typeof spawnClient>;
         try {
             child = spawnClient(command, args, env);
@@ -554,6 +571,7 @@ export class ProcessRunner {
             // A CLI that could not be started closes as well.
             if (ended) return;
             removeTempKeyfile(keyfilePath);
+            if (frame && code === 0) note(frame.outro(Date.now() - spawnedAt));
             // Before the status update below: the batched log frames are display-only,
             // but they must not arrive after the message that says the run is over.
             logStream.close();

@@ -1245,6 +1245,7 @@ needs it. `tunnel.required` for a client with no credentials is rejected with `4
 | `repositoryId` | string | **Yes**  | The ID of the repository containing the snapshot. The server builds the repository, secret included, from the configured one; `400` if it names none. |
 | `archives`   | string[] | **Yes**  | Array of archive filenames within the snapshot to restore (e.g. `["root.pxar"]`); none may start with `.` or `-`. |
 | `tunnel`     | object   | No       | `{ "required": true }` to route this restore through the client's SSH reverse tunnel. |
+| `listFiles`  | boolean  | No       | `true` to have the run's log name every restored file. An agent older than this option ignores it. |
 
 **Example Request:**
 
@@ -2214,7 +2215,8 @@ meanwhile is sent again. Not sent when storing failed — the agent retries afte
 ```
 
 `tunnel` is present only when the restore was triggered for it; absent means a direct
-connection.
+connection. `listFiles: true` makes the agent run the CLI with `PBS_LOG=debug`, the only way
+it names the files it restores.
 
 **`ABORT_RUN`**
 **Description:** Server asks the agent to end a run that is under way. Unlike the two
