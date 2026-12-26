@@ -32,9 +32,9 @@ export const restorableArchives = (snapshot: Snapshot): string[] =>
         .filter((name) => name.endsWith('pxar.didx'))
         .sort();
 
-/** An archive as the list names it: `root.pxar.didx` is `root`. */
+/** An archive as the list names it: `root.pxar.didx` is `root`, and so is `root.pxar`. */
 export const archiveLabel = (filename: string): string =>
-    filename.endsWith('.pxar.didx') ? filename.slice(0, -'.pxar.didx'.length) : filename.replace(INDEX_SUFFIX, '');
+    filename.replace(INDEX_SUFFIX, '').replace(/\.pxar$/, '');
 
 /**
  * The client a restore of this snapshot starts out with: the one the form was opened

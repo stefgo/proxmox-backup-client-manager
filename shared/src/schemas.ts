@@ -425,11 +425,12 @@ export const RestoreJobSchema = JobSchema.extend({
 export const RestoreRequestSchema = RestoreJobSchema.pick({
     snapshot: true,
     targetPath: true,
-    archives: true,
     encryption: true,
     tunnel: true,
 }).extend({
     repositoryId: z.string().min(1),
+    /** Each becomes a run of its own; see restoreTargets. */
+    archives: z.array(ArchiveNameSchema).min(1, { error: "Select at least one archive." }),
     /** Whether the log names every restored file. Absent means it does not. */
     listFiles: z.boolean().optional(),
 });

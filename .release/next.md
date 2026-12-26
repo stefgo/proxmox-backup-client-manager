@@ -22,6 +22,17 @@ cut.
 
 Both come from the agent, so update the clients as well as the server.
 
+### Restoring several archives restores all of them
+
+With several archives selected, only the first one was restored, without a word about the
+others. Every archive now gets a run of its own, with its own log and status, and they run at
+the same time.
+
+- **Several archives go into a directory each** below the target, for example `/restore/root`
+  and `/restore/etc`. A single archive still goes into the target itself.
+- **Check earlier restores of several archives:** only one of them is there.
+- **Scripts that start a restore over the API** now get `runIds`, a list, instead of `runId`.
+
 ### Dependency updates
 
 - `ssh2` 1.17.0 → 2.0.0

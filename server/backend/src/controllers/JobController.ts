@@ -1,6 +1,6 @@
 import { FastifyReply, FastifyRequest } from "fastify";
 import { ProxyService } from "../services/ProxyService.js";
-import { WS_EVENTS, BackupJob, BackupJobSchema, RestoreRequestSchema } from "@pbcm/shared";
+import { WS_EVENTS, BackupJob, BackupJobSchema, RestoreRequestSchema, restoreTargets } from "@pbcm/shared";
 import { randomUUID } from "crypto";
 import { ClientTunnelRepository } from "../repositories/ClientTunnelRepository.js";
 import { TunnelService } from "../services/TunnelService.js";
@@ -164,7 +164,12 @@ export class JobController {
         }
         const { snapshot, targetPath, repositoryId, archives, encryption, tunnel, listFiles } =
             parsed.data;
-        const runId = randomUUID();
+        // One run per archive: the CLI restores one at a time, and as runs of their own each
+        // has a log, a status and an abort. An agent only ever sees a single archive.
+        const runs = restoreTargets(targetPath, archives).map((target) => ({
+            ...target,
+            runId: randomUUID(),
+        }));
         // The route is the operator's choice here, exactly as it is for a backup job — and
         // for the same reason: a client can reach one PBS directly and another only through
         // the detour, so "credentials are stored" cannot answer it. It used to: a client
@@ -204,20 +209,24 @@ export class JobController {
                         error: "This repository is not configured on this server",
                     });
                 }
-                TunnelService.registerRunTarget(clientId, runId, target);
+                for (const { runId } of runs) {
+                    TunnelService.registerRunTarget(clientId, runId, target);
+                }
             }
 
-            ProxyService.sendFireAndForget(clientId, WS_EVENTS.RUN_RESTORE, {
-                runId,
-                snapshot,
-                targetPath,
-                repository,
-                archives,
-                encryption,
-                tunnel: tunneled ? { required: true } : undefined,
-                listFiles,
-            });
-            return { status: "triggered", runId };
+            for (const run of runs) {
+                ProxyService.sendFireAndForget(clientId, WS_EVENTS.RUN_RESTORE, {
+                    runId: run.runId,
+                    snapshot,
+                    targetPath: run.targetPath,
+                    repository,
+                    archives: [run.archive],
+                    encryption,
+                    tunnel: tunneled ? { required: true } : undefined,
+                    listFiles,
+                });
+            }
+            return { status: "triggered", runIds: runs.map((run) => run.runId) };
         } catch (e: unknown) {
             return reply
                 .code(400)

@@ -95,11 +95,11 @@ describe("buildSnapshotListArgs", () => {
 describe("buildRestoreArgs", () => {
     const payload = {
         snapshot: "host/client-1/2026-03-10T12:00:00Z",
-        archives: ["root.pxar", "home.pxar"],
+        archives: ["root.pxar"],
         targetPath: "/restore/my files",
     } as Parameters<typeof buildRestoreArgs>[0];
 
-    it("restores the first archive of the snapshot to the target", () => {
+    it("restores the archive of the snapshot to the target", () => {
         expect(buildRestoreArgs(payload)).toEqual([
             "restore",
             "host/client-1/2026-03-10T12:00:00Z",
@@ -120,6 +120,10 @@ describe("buildRestoreArgs", () => {
 
     it("throws without an archive instead of sending a malformed command", () => {
         expect(() => buildRestoreArgs({ ...payload, archives: [] })).toThrow(/No archive specified/);
+    });
+
+    it("refuses several archives instead of restoring the first alone", () => {
+        expect(() => buildRestoreArgs({ ...payload, archives: ["root.pxar", "home.pxar"] })).toThrow(/one archive/);
     });
 
     it("refuses a snapshot, archive or target the CLI would read as an option", () => {

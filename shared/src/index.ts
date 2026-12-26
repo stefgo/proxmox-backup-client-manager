@@ -11,6 +11,7 @@ export * from "./network.js";
 
 export * from "./schedule.js";
 export * from "./runSnapshot.js";
+export * from "./restoreTargets.js";
 export * from "./webhookEvent.js";
 export * from "./webhookTemplate.js";
 export * from "./backupFindings.js";

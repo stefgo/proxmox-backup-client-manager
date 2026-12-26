@@ -115,7 +115,7 @@ export const SnapshotRestoreEditor = ({ onCancel, snapshot, repo, clients = EMPT
         if (!check.isValid || check.input === null || !restoreClient || started || isStarting) return;
         const request = check.input;
         const clientName = restoreClient.displayName || restoreClient.hostname;
-        if (!(await confirm(describeRestore(clientName, request.targetPath, draft.archives.map(archiveLabel))))) return;
+        if (!(await confirm(describeRestore(clientName, request.targetPath, request.archives)))) return;
 
         setStartError(null);
         try {

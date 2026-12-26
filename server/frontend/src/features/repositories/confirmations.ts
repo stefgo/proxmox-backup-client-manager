@@ -1,5 +1,7 @@
 import { ManagedRepository as Repository } from '@pbcm/shared';
 import type { ConfirmOptions } from '@stefgo/react-ui-components';
+import { restoreTargets } from '@pbcm/shared';
+import { archiveLabel } from './lib/restoreForm';
 
 /**
  * A job does not lose its target: BackupJobSchema carries a full copy of the connection,
@@ -29,14 +31,20 @@ export function describeDistribute(): ConfirmOptions {
 }
 
 /**
- * A restore writes into a directory on a machine, and `proxmox-backup-client restore`
- * does not ask before it replaces a file that is already there. So the dialog names where
- * it goes and what goes there -- the two things that cannot be taken back afterwards.
+ * A restore writes into a directory on a machine, so the dialog names where each archive
+ * goes. `proxmox-backup-client restore` replaces nothing by itself: it gives up on what is
+ * already there, unless the client's `restoreParams` tell it otherwise.
  */
 export function describeRestore(clientName: string, targetPath: string, archives: string[]): ConfirmOptions {
+    const targets = restoreTargets(targetPath, archives);
+    const what = targets.length === 1
+        ? `The archive ${archiveLabel(targets[0].archive)} is written into ${targetPath}.`
+        : `Each archive is restored by a run of its own, all at the same time: ${targets
+            .map((t) => `${archiveLabel(t.archive)} into ${t.targetPath}`)
+            .join(', ')}.`;
     return {
         title: `Restore to ${targetPath} on ${clientName}?`,
-        description: `${archives.length === 1 ? 'The archive' : 'The archives'} ${archives.join(', ')} ${archives.length === 1 ? 'is' : 'are'} written into ${targetPath}. Files of the same name that are already there are replaced.`,
+        description: `${what} A restore fails if a file or directory it writes is already there, unless the client is configured to overwrite (restoreParams).`,
         confirmLabel: 'Start restore',
         variant: 'danger'
     };

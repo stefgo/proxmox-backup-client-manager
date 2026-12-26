@@ -12,6 +12,17 @@ the server** whatever the release.
 
 Not yet part of a release; in the `dev` image.
 
+### A restore of several archives restores all of them
+
+Only the first of the selected archives used to be restored, without a word about the others.
+Each now gets a run of its own. Several archives go into a directory each below the target
+(`/restore/root`, `/restore/etc`); a single one still goes into the target itself.
+
+- **Check earlier restores of several archives**: only one of them is there.
+- `POST /v1/clients/:clientId/restore` answers with `runIds`, a list, instead of `runId`.
+- **Update the server first or together with the agents**: an updated agent refuses several
+  archives in one run, which is what an older server sends.
+
 ### A config.yaml with a syntax error stops the start
 
 A `config.yaml` with a syntax error -- a key that is there twice, a tab used as indentation, a

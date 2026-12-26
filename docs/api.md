@@ -1223,7 +1223,9 @@ them:
 
 `POST /v1/clients/:clientId/restore`
 
-**Description:** Triggers a restore operation on the client from a specific snapshot.
+**Description:** Restores archives of a snapshot on the client, as **one run per archive**, all started
+at once. A single archive goes into `targetPath`; of several, each goes into a directory of its
+own below it, named after the archive (`/tmp/restore/root`).
 
 Whether it goes through the client's SSH reverse tunnel is asked per restore, exactly as it is
 per job for a backup — stored credentials say the detour is possible, not that this repository
@@ -1243,7 +1245,7 @@ needs it. `tunnel.required` for a client with no credentials is rejected with `4
 | `snapshot`   | string   | **Yes**  | The snapshot to restore from, as `<type>/<id>/<YYYY-MM-DDTHH:MM:SSZ>`.             |
 | `targetPath` | string   | **Yes**  | The absolute path where files should be restored.                                  |
 | `repositoryId` | string | **Yes**  | The ID of the repository containing the snapshot. The server builds the repository, secret included, from the configured one; `400` if it names none. |
-| `archives`   | string[] | **Yes**  | Array of archive filenames within the snapshot to restore (e.g. `["root.pxar"]`); none may start with `.` or `-`. |
+| `archives`   | string[] | **Yes**  | At least one; `400` otherwise. Array of archive filenames within the snapshot to restore (e.g. `["root.pxar"]`); none may start with `.` or `-`. |
 | `tunnel`     | object   | No       | `{ "required": true }` to route this restore through the client's SSH reverse tunnel. |
 | `listFiles`  | boolean  | No       | `true` to have the run's log name every restored file. An agent older than this option ignores it. |
 
@@ -1266,7 +1268,7 @@ needs it. `tunnel.required` for a client with no credentials is rejected with `4
 ```json
 {
     "status": "triggered",
-    "runId": "restore-run-456"
+    "runIds": ["restore-run-456"]
 }
 ```
 
@@ -2213,6 +2215,8 @@ meanwhile is sent again. Not sent when storing failed — the agent retries afte
     "tunnel": { "required": true }
 }
 ```
+
+`archives` holds exactly one archive; an agent refuses several.
 
 `tunnel` is present only when the restore was triggered for it; absent means a direct
 connection. `listFiles: true` makes the agent run the CLI with `PBS_LOG=debug`, the only way

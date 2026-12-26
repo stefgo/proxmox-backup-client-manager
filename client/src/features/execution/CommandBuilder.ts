@@ -119,9 +119,9 @@ export function buildSnapshotListArgs(): string[] {
 /**
  * `proxmox-backup-client restore <snapshot> <archive> <targetPath> [--keyfile <path>]`
  *
- * Only the first archive: the CLI restores one at a time, and the UI offers a single
- * choice per run. Throws rather than defaulting when none is given — a restore without
- * an archive would otherwise reach the CLI as a malformed command line.
+ * Exactly one archive: the CLI restores one at a time, and the server starts a run for
+ * each. Throws on none, which would reach the CLI as a malformed command line, and on
+ * several, which only an older server sends: restoring the first alone looked like success.
  *
  * `--keyfile` follows the subcommand for the same reason as in `buildBackupArgs`.
  */
@@ -129,8 +129,11 @@ export function buildRestoreArgs(
     payload: RestoreSnapshotPayload,
     { keyfilePath }: KeyfileArgs = {},
 ): string[] {
-    const archive = payload.archives?.[0];
+    const [archive, ...others] = payload.archives ?? [];
     if (!archive) throw new Error("No archive specified for restore");
+    if (others.length > 0) {
+        throw new Error("A run restores one archive. Update the server, or restore them one by one.");
+    }
 
     const args: string[] = [
         "restore",

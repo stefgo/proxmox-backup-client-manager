@@ -616,7 +616,8 @@ export class Executor {
         // the level comes from this variable alone. Left as inherited otherwise.
         if (payload.listFiles) env.PBS_LOG = "debug";
         const jobType = "restore";
-        const jobName = `Restore: ${snapshot}`;
+        // With the archive: restoring several of a snapshot is one run each.
+        const jobName = `Restore: ${snapshot} (${payload.archives.join(", ")})`;
 
         const startTime = new Date().toISOString();
 

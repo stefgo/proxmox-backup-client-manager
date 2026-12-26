@@ -1027,8 +1027,9 @@ The restore process is complex and distributed across:
       client is refused at the field -- the restore runs on its agent.
     - The target directory is typed or picked in the file browser; a directory that does
       not exist yet cannot be clicked.
-    - The start asks first (`describeRestore`: client, target, archives, and that files
-      already there are replaced), through `useConfirm()`. It is `useStartRestore` in
+    - The start asks first (`describeRestore`: client and archives, each with the directory it
+      goes to), through `useConfirm()`. The directories come from `restoreTargets` in `shared`,
+      which the server starts the runs by: one per archive. It is `useStartRestore` in
       `queries/jobs.ts`. No question on leaving: the selection is rebuilt in seconds.
     - **Restore through the SSH reverse tunnel** — the same question `JobTunnelSettings` asks
       of a job, asked here because a restore has no stored config to carry it. It follows the

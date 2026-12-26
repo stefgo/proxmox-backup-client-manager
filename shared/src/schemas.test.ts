@@ -145,6 +145,11 @@ describe("RestoreRequestSchema", () => {
         expect(parsed.error?.issues.map((issue) => issue.path)).toEqual([["targetPath"]]);
     });
 
+    it("refuses a restore of no archive", () => {
+        const parsed = RestoreRequestSchema.safeParse({ ...request, archives: [] });
+        expect(parsed.error?.issues.map((issue) => issue.path)).toEqual([["archives"]]);
+    });
+
     it("refuses a restore without a repository", () => {
         const parsed = RestoreRequestSchema.safeParse({ ...request, repositoryId: "" });
         expect(parsed.error?.issues.map((issue) => issue.path)).toEqual([["repositoryId"]]);
