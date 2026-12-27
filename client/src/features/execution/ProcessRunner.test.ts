@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Repository } from "@pbcm/shared";
 
-const config = vi.hoisted(() => ({ logCapBytes: 4096, postScript: undefined as string | undefined }));
+const config = vi.hoisted(() => ({ logCapBytes: 4096, postScript: undefined as string | undefined, scriptTimeoutSeconds: 0 }));
 const tunnel = vi.hoisted(() => ({ acquire: vi.fn(), release: vi.fn(), buildRepositoryValue: () => "repo" }));
 const history = vi.hoisted(() => ({
     startRunningJob: vi.fn(),
@@ -129,6 +129,66 @@ describe("the end of a run", () => {
         expect(await run(script("ok.sh", "exit 0"))).toHaveBeenCalledTimes(1);
         config.postScript = path.join(dir, "missing");
         expect(await run(script("ok.sh", "exit 0"))).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("a script that does not end", () => {
+    /** Is the process whose id a script wrote into `file` still there? */
+    const alive = (file: string): boolean => {
+        try {
+            process.kill(Number(fs.readFileSync(path.join(dir, file), "utf8")), 0);
+            return true;
+        } catch {
+            return false;
+        }
+    };
+    const logged = () => send.mock.calls.map((c) => c[1].output ?? "").join("");
+
+    afterEach(() => {
+        config.scriptTimeoutSeconds = 0;
+        vi.useRealTimers();
+        if (alive("pid")) process.kill(Number(fs.readFileSync(path.join(dir, "pid"), "utf8")), "SIGKILL");
+    });
+
+    it("is stopped with what it started, and the slot is handed on", async () => {
+        config.scriptTimeoutSeconds = 0.3;
+        config.postScript = script("hang.sh", `sleep 30 & echo $! > "${dir}/pid"; wait`);
+        expect(await run(script("ok.sh", "exit 0"))).toHaveBeenCalledTimes(1);
+
+        expect(alive("pid")).toBe(false);
+        expect(history.failJob.mock.calls).toEqual([
+            ["r1", expect.stringContaining("Post-execution script was stopped after 0.3 s.")],
+        ]);
+        expect(logged()).toContain("hang.sh was stopped after 0.3 s.");
+    });
+
+    it("is killed when it ignores being asked", async () => {
+        const wait = globalThis.setTimeout;
+        const until = async (reached: () => boolean) => {
+            while (!reached()) await new Promise((resolve) => wait(resolve, 10));
+        };
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        config.scriptTimeoutSeconds = 60;
+        const file = script("deaf.sh", `trap '' TERM; echo $$ > "${dir}/pid"; while :; do sleep 0.1; done`);
+        const result = ProcessRunner.runScript(file, "backup", "daily", "r1");
+        await until(() => alive("pid"));
+
+        await vi.advanceTimersByTimeAsync(60_000);
+        await new Promise((resolve) => wait(resolve, 200));
+        expect(alive("pid")).toBe(true);
+        await vi.advanceTimersByTimeAsync(10_000);
+        await until(() => !alive("pid"));
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(await result).toBe("was stopped after 60 s");
+    });
+
+    it("is not waited for as long as it only left something in the background", async () => {
+        // Over while the last output is awaited: what still runs then is not the script.
+        config.scriptTimeoutSeconds = 0.4;
+        const file = script("bg.sh", `sleep 30 & echo $! > "${dir}/pid"; echo last words`);
+        expect(await ProcessRunner.runScript(file, "backup", "daily", "r1")).toBeNull();
+        expect(alive("pid")).toBe(true);
+        expect(logged()).toContain("last words");
     });
 });
 

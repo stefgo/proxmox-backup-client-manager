@@ -120,3 +120,7 @@ logCapBytes: 262144
 # succeeded the postScript always runs, whatever became of the backup.
 # preScript: "/path/to/pre-script.sh"
 # postScript: "/path/to/post-script.sh"
+
+# Seconds each script may run before it is stopped, together with everything it started
+# (default: 3600). A preScript that is stopped aborts the backup. 0 means no limit.
+# scriptTimeoutSeconds: 3600

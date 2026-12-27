@@ -128,6 +128,12 @@ export const AgentConfigSchema = z.looseObject({
     /** Scripts run before and after a job; empty means none. */
     preScript: z.string().nullish(),
     postScript: z.string().nullish(),
+    /**
+     * Seconds one of the scripts may run before it is stopped; 0 means no limit. A run holds
+     * its slot until its script has ended, so one that hangs holds up every backup to the
+     * same datastore. At most a week, well below what a timer can hold.
+     */
+    scriptTimeoutSeconds: z.number().min(0).max(604_800).default(3600),
     /** Seconds before a queued run is started once the one ahead of it has finished. */
     queueDelaySeconds: z.number().min(0).default(5),
     /**

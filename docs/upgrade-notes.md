@@ -42,8 +42,17 @@ After a `preScript` that succeeded, `postScript` now also runs when the backup n
 no tunnel, no client, aborted -- and gets the outcome as `$3` (`success`, `failed`, `abort`). The
 next run of the job waits for it.
 
-- **Check that the script copes with a backup that did not run**, and that it ends: one that
-  hangs now holds up the job.
+- **Check that the script copes with a backup that did not run.**
+
+### Scripts are stopped after an hour
+
+A `preScript` or `postScript` that never ended held up every backup to the same datastore until
+the agent was restarted. Each of them is now stopped after `scriptTimeoutSeconds`, 3600 by
+default, and counts as failed. A process a script leaves running in the background is no longer
+waited for.
+
+- **Set `scriptTimeoutSeconds` in the agent's `config.yaml` before upgrading** if a script takes
+  longer than an hour. A `preScript` that is stopped aborts the backup.
 
 ## After 1.6.0
 

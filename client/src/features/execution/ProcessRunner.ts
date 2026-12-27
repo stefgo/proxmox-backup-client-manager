@@ -28,6 +28,15 @@ import { requireClientId } from "../../core/Identity.js";
  */
 const ABORT_KILL_AFTER_MS = 10_000;
 
+/** The same for a script that ran into `scriptTimeoutSeconds`. */
+const SCRIPT_KILL_AFTER_MS = 10_000;
+
+/**
+ * How long the last output of a script that has ended may take to arrive. Its pipes close
+ * at once unless something it started holds them open, and that is not waited for.
+ */
+const SCRIPT_DRAIN_MS = 500;
+
 /** What the operator's abort leaves in the run's log. */
 const ABORTED_NOTE = "Aborted on request.";
 
@@ -128,12 +137,17 @@ export class ProcessRunner {
      * ("bash foo.sh", pipes, redirects) is not interpreted. Running it through a
      * shell would splice the server-supplied job name into the command line.
      *
+     * A script that runs longer than `scriptTimeoutSeconds` is stopped, with everything it
+     * started. One that has ended is done, even if a process it left in the background still
+     * holds its output open.
+     *
      * @param scriptPath - The path to the script to execute.
      * @param type - The operation type ('backup' or 'restore').
      * @param jobName - The name of the job.
      * @param runId - The unique identifier for this job execution.
      * @param outcome - The status of the run (`success`, `failed`, `abort`), for a post-script.
-     * @returns A promise that resolves to true if the script finished successfully (exit code 0), false otherwise.
+     * @returns null if the script finished successfully (exit code 0), otherwise what became
+     *          of it, to be read after "the script": "failed", "was stopped after 3600 s".
      */
     static async runScript(
         scriptPath: string,
@@ -141,7 +155,7 @@ export class ProcessRunner {
         jobName: string,
         runId: string,
         outcome?: string,
-    ): Promise<boolean> {
+    ): Promise<string | null> {
         logger.info(`Running script: ${scriptPath} ${type} "${jobName}"`);
 
         // Inform server about script start
@@ -156,9 +170,25 @@ export class ProcessRunner {
                 const child = spawn(scriptPath, outcome ? [type, jobName, outcome] : [type, jobName], {
                     shell: false,
                     env: { ...process.env },
+                    // Its own process group: signalled alone, a shell would leave the
+                    // command it waits for running.
+                    detached: true,
                 });
 
+                const limit = config.scriptTimeoutSeconds;
+                let done = false;
+                let timedOut = false;
+                const signalGroup = (signal: NodeJS.Signals) => {
+                    try {
+                        if (child.pid !== undefined) process.kill(-child.pid, signal);
+                    } catch {
+                        // Nothing of it is left.
+                    }
+                };
+
                 child.stdout.on("data", (data: Buffer) => {
+                    // Still read once the script is over, so what it left running can write on.
+                    if (done) return;
                     const chunk = data.toString();
                     process.stdout.write(chunk);
                     Connection.send(WS_EVENTS.LOG_UPDATE, {
@@ -169,6 +199,8 @@ export class ProcessRunner {
                 });
 
                 child.stderr.on("data", (data: Buffer) => {
+                    // Still read once the script is over, so what it left running can write on.
+                    if (done) return;
                     const chunk = data.toString();
                     process.stderr.write(chunk);
                     Connection.send(WS_EVENTS.LOG_UPDATE, {
@@ -178,16 +210,22 @@ export class ProcessRunner {
                     });
                 });
 
-                child.on("close", (code) => {
-                    const success = code === 0;
+                const finish = (code: number | null) => {
+                    if (done) return;
+                    done = true;
+                    clearTimeout(timer);
+                    const success = code === 0 && !timedOut;
+                    const stopped = `was stopped after ${limit} s`;
                     const resultMsg = success
-                        ? "successfully"
-                        : `with error code ${code}`;
+                        ? "finished successfully"
+                        : timedOut
+                          ? stopped
+                          : `finished with error code ${code}`;
 
                     // Inform server about script end
                     Connection.send(WS_EVENTS.LOG_UPDATE, {
                         jobId: runId,
-                        output: `[Script End] ${scriptPath} finished ${resultMsg}.\n`,
+                        output: `[Script End] ${scriptPath} ${resultMsg}.\n`,
                         stream: success ? "stdout" : "stderr",
                     });
 
@@ -195,16 +233,41 @@ export class ProcessRunner {
                         logger.info(
                             `Script ${scriptPath} finished successfully.`,
                         );
-                        resolve(true);
+                        resolve(null);
                     } else {
-                        logger.error(
-                            `Script ${scriptPath} failed with code ${code}.`,
-                        );
-                        resolve(false);
+                        logger.error(`Script ${scriptPath} ${resultMsg}.`);
+                        resolve(timedOut ? stopped : "failed");
                     }
+                };
+
+                const timer =
+                    limit > 0
+                        ? setTimeout(() => {
+                              timedOut = true;
+                              logger.warn(`Script ${scriptPath} still runs after ${limit} s; stopping it`);
+                              signalGroup("SIGTERM");
+                              // Stands even if the script itself ends before: what it
+                              // started may not.
+                              setTimeout(() => {
+                                  signalGroup("SIGKILL");
+                                  setTimeout(() => finish(null), SCRIPT_DRAIN_MS);
+                              }, SCRIPT_KILL_AFTER_MS);
+                          }, limit * 1000)
+                        : undefined;
+
+                child.on("close", finish);
+                child.on("exit", (code) => {
+                    // A stopped one is waited for until its whole group is gone.
+                    if (timedOut) return;
+                    clearTimeout(timer);
+                    setTimeout(() => finish(code), SCRIPT_DRAIN_MS);
                 });
 
                 child.on("error", (err) => {
+                    // Also emitted when a running script could not be signalled.
+                    if (child.pid !== undefined) return;
+                    done = true;
+                    clearTimeout(timer);
                     logger.error(
                         { err: err },
                         `Failed to start script ${scriptPath}:`,
@@ -214,11 +277,11 @@ export class ProcessRunner {
                         output: `[Script Error] Failed to start: ${err.message}\n`,
                         stream: "stderr",
                     });
-                    resolve(false);
+                    resolve("failed");
                 });
             } catch (e: unknown) {
                 logger.error({ err: e }, `Exception during script execution:`);
-                resolve(false);
+                resolve("failed");
             }
         });
     }
@@ -432,7 +495,7 @@ export class ProcessRunner {
 
             try {
                 if (!config.postScript) return;
-                const success = await ProcessRunner.runScript(
+                const failure = await ProcessRunner.runScript(
                     config.postScript,
                     jobType,
                     jobName,
@@ -441,11 +504,11 @@ export class ProcessRunner {
                 );
                 // The run is already recorded as finished; a failing post-script turns a
                 // successful one into a failed one after the fact.
-                if (success || status !== JOB_STATUS.SUCCESS) return;
+                if (!failure || status !== JOB_STATUS.SUCCESS) return;
 
-                logger.error("Post-execution script failed.");
-                const stderrWithScript =
-                    stderrLog.toString() + "\nPost-execution script failed.";
+                const note = `Post-execution script ${failure}.`;
+                logger.error(note);
+                const stderrWithScript = `${stderrLog.toString()}\n${note}`;
                 Connection.send(WS_EVENTS.STATUS_UPDATE, {
                     id: runId,
                     jobId: jobId,

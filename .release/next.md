@@ -36,3 +36,13 @@ the same time.
 ### Dependency updates
 
 - `ssh2` 1.17.0 → 2.0.0
+
+### A script that hangs no longer holds up the backups
+
+A `preScript` or `postScript` that never ended kept every further backup to the same datastore
+in the queue until the agent was restarted. A script is now stopped after an hour, with
+everything it started, and the run counts as failed and says why.
+
+- **Before the upgrade:** if one of your scripts takes longer than an hour, such as a large
+  database dump, set `scriptTimeoutSeconds` in the agent's `config.yaml`. `0` means no limit.
+- A process that a script leaves running in the background is no longer waited for.

@@ -554,13 +554,13 @@ export class Executor {
 
         // Pre-Execution Script
         if (config.preScript) {
-            const success = await ProcessRunner.runScript(
+            const failure = await ProcessRunner.runScript(
                 config.preScript,
                 jobType,
                 displayName,
                 runId,
             );
-            if (!success) {
+            if (failure) {
                 logger.error("Aborting backup due to pre-script failure.");
                 ProcessRunner.finishFailedRun(
                     runId,
@@ -568,7 +568,7 @@ export class Executor {
                     displayName,
                     startTime,
                     jobType,
-                    "Pre-execution script failed. Operation aborted.",
+                    `Pre-execution script ${failure}. Operation aborted.`,
                 );
                 removeTempKeyfile(tempKeyfilePath);
                 ProcessRunner.forget(runId);
