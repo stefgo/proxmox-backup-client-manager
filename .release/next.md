@@ -46,3 +46,13 @@ everything it started, and the run counts as failed and says why.
 - **Before the upgrade:** if one of your scripts takes longer than an hour, such as a large
   database dump, set `scriptTimeoutSeconds` in the agent's `config.yaml`. `0` means no limit.
 - A process that a script leaves running in the background is no longer waited for.
+
+### Dialogs keep what was typed
+
+A click beside a form closed it, and everything typed into it was gone. Forms now close only by
+**Cancel**, × or Escape. Three smaller faults went with it:
+
+- A click in a confirmation could also close the dialog below it.
+- Selecting text in a field and letting go of the mouse beside the dialog closed it.
+- When a confirmation and the dialog below it closed at the same moment, the page behind could no
+  longer be scrolled until it was reloaded.
