@@ -36,6 +36,7 @@ the same time.
 ### Dependency updates
 
 - `ssh2` 1.17.0 → 2.0.0
+- `@fontsource-variable/inter` 5.3.2 → 6.0.0
 
 ### A script that hangs no longer holds up the backups
 
