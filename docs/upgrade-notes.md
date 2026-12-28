@@ -8,9 +8,9 @@ upgrading. **Newest first.** The general procedure is in
 Server and agent speak one protocol version, so **update the agents in the same window as
 the server** whatever the release.
 
-## After 1.9.2
+## After 1.9.3
 
-Not yet part of a release; in the `dev` image.
+Not yet part of a release; in the `main` and `dev` images.
 
 ### A restore of several archives restores all of them
 
@@ -22,6 +22,18 @@ Each now gets a run of its own. Several archives go into a directory each below 
 - `POST /v1/clients/:clientId/restore` answers with `runIds`, a list, instead of `runId`.
 - **Update the server first or together with the agents**: an updated agent refuses several
   archives in one run, which is what an older server sends.
+
+### Scripts are stopped after an hour
+
+A `preScript` or `postScript` that never ended held up every backup to the same datastore until
+the agent was restarted. Each of them is now stopped after `scriptTimeoutSeconds`, 3600 by
+default, and counts as failed. A process a script leaves running in the background is no longer
+waited for.
+
+- **Set `scriptTimeoutSeconds` in the agent's `config.yaml` before upgrading** if a script takes
+  longer than an hour. A `preScript` that is stopped aborts the backup.
+
+## 1.9.3
 
 ### A config.yaml with a syntax error stops the start
 
@@ -44,19 +56,7 @@ next run of the job waits for it.
 
 - **Check that the script copes with a backup that did not run.**
 
-### Scripts are stopped after an hour
-
-A `preScript` or `postScript` that never ended held up every backup to the same datastore until
-the agent was restarted. Each of them is now stopped after `scriptTimeoutSeconds`, 3600 by
-default, and counts as failed. A process a script leaves running in the background is no longer
-waited for.
-
-- **Set `scriptTimeoutSeconds` in the agent's `config.yaml` before upgrading** if a script takes
-  longer than an hour. A `preScript` that is stopped aborts the backup.
-
-## After 1.6.0
-
-Not yet part of a release; in the `main` and `dev` images.
+## 1.8.0
 
 ### Registration tokens belong to their client
 
@@ -77,6 +77,8 @@ are gone.
 - **`token_retention_days` and `token_cleanup_interval_hours` do nothing any more.** Left in
   `config.yaml`, they are logged as unknown at startup; delete them.
 - `POST /api/v1/register` is unchanged for the agent, and the agent needs no update for it.
+
+## 1.7.0
 
 ### The agent container is restricted, and its image has a new base
 
